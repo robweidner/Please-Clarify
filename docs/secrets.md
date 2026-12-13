@@ -89,7 +89,7 @@ Create two syncs:
 | `prd_supabase` | The function secrets of your Supabase project |
 | `prd_vercel` | The Production environment of your Vercel project |
 
-Continuous integration needs no sync. The `check` workflow reads no name from this page and no repository secret.
+Continuous integration needs no sync and no deployment credentials. The tests use variable names from this page with fixture values only. The `check` workflow reads no repository secret. Thus you store no real secret in GitHub Actions.
 
 ## First-time setup
 

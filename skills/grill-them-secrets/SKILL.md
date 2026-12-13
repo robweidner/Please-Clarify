@@ -111,7 +111,7 @@ Before a change of `FORWARD_SECRET`, ask the person which case applies:
 - A planned change. The old value is still secret. The procedure in `supabase/README.md` uses `FORWARD_SECRET_PREVIOUS` for a short time.
 - The old value is no longer secret. Do not tell the person to set `FORWARD_SECRET_PREVIOUS`. List the names in `prd_supabase` and at Supabase. If `FORWARD_SECRET_PREVIOUS` is there, tell the person. The person removes it.
 
-If the person is not sure which case applies, do not select a case for them. Tell them the difference. The safety rules of this skill apply in the two cases. Do not read or copy the old value. The person copies it in the dashboard.
+If the person is not sure which case applies, do not select a case for them. Tell them the difference. The safety rules of this skill apply in the two cases. Do not read or copy the old value. In a planned change only, the person copies the old value into `FORWARD_SECRET_PREVIOUS` in the dashboard. If the old value is no longer secret, the person follows the exception in `supabase/README.md`. In that case, the person does not copy the old value and does not keep it in any config.
 
 To rotate a value:
 
