@@ -2,12 +2,13 @@
 // preview of a Please Clarify answer link. Pages render to HTML with React's server renderer (no browser,
 // no network).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import AnswerPage, { AnswerView, linkBrand } from "@/app/a/[id]/AnswerPage";
 import GrillAnswer from "@/app/a/[id]/GrillAnswer";
 import type { AnswerLink } from "@/app/a/[id]/useAnswerLink";
-import { REVIEW_STATES, reviewInfo, reviewOpen, reviewState } from "@/app/a/review/states";
+import { REVIEW_STATES, reviewInfo, reviewOpen, reviewState, type ReviewEnv } from "@/app/a/review/states";
 import ClarifyAnswer from "@/components/clarify/ClarifyAnswer";
 import { BRAND_TITLE, NEUTRAL_THEME, NEUTRAL_TITLE, hasCredentials, knownBrand, readReply, type Info } from "@/lib/answer-link";
 import { PREVIEW_SIZE, previewFirstName, previewLines, previewMetadata, previewTitle } from "@/lib/clarify/preview";
@@ -247,10 +248,73 @@ describe("review screens", () => {
     assert.equal(reviewInfo("loading", "please-clarify"), null);
   });
 
-  it("are off on the production deployment", () => {
-    assert.equal(reviewOpen({ VERCEL_ENV: "production" }), false);
-    assert.equal(reviewOpen({ VERCEL_ENV: "preview" }), true);
-    assert.equal(reviewOpen({}), true);
+  it("are open on a Vercel preview deployment", () => {
+    // A preview deployment is a production build, so NODE_ENV is "production" there.
+    for (const env of [{ VERCEL_ENV: "preview", NODE_ENV: "production" }, { VERCEL_ENV: "preview" }, { VERCEL_ENV: "preview", NODE_ENV: "development" }] as ReviewEnv[])
+      assert.equal(reviewOpen(env), true, JSON.stringify(env));
+  });
+
+  it("are open on a development server", () => {
+    for (const env of [{ NODE_ENV: "development" }, { NODE_ENV: "test" }, { VERCEL_ENV: "development", NODE_ENV: "development" }, { VERCEL_ENV: "", NODE_ENV: "development" }] as ReviewEnv[])
+      assert.equal(reviewOpen(env), true, JSON.stringify(env));
+  });
+
+  it("are closed on a production build on any other host", () => {
+    for (const env of [
+      { NODE_ENV: "production" },
+      { VERCEL_ENV: "", NODE_ENV: "production" },
+      { VERCEL_ENV: "development", NODE_ENV: "production" },
+      { VERCEL_ENV: "staging", NODE_ENV: "production" },
+      { VERCEL_ENV: "Preview", NODE_ENV: "production" },
+      { VERCEL_ENV: " preview", NODE_ENV: "production" },
+    ] as ReviewEnv[]) assert.equal(reviewOpen(env), false, JSON.stringify(env));
+  });
+
+  it("are closed on the production deployment, whatever else the environment says", () => {
+    for (const env of [{ VERCEL_ENV: "production", NODE_ENV: "production" }, { VERCEL_ENV: "production" }, { VERCEL_ENV: "production", NODE_ENV: "development" }] as ReviewEnv[])
+      assert.equal(reviewOpen(env), false, JSON.stringify(env));
+  });
+
+  it("are closed when the server names no environment", () => {
+    for (const env of [{}, { NODE_ENV: "" }, { VERCEL_ENV: "" }, { VERCEL_ENV: "", NODE_ENV: "" }, { NODE_ENV: undefined, VERCEL_ENV: undefined }] as ReviewEnv[])
+      assert.equal(reviewOpen(env), false, JSON.stringify(env));
+  });
+
+  it("read the environment of the server when no other is given", () => {
+    const before = { VERCEL_ENV: process.env.VERCEL_ENV, NODE_ENV: process.env.NODE_ENV };
+    const set = (env: ReviewEnv) => {
+      for (const [key, value] of Object.entries({ VERCEL_ENV: undefined, NODE_ENV: undefined, ...env })) {
+        if (value === undefined) delete (process.env as Record<string, string | undefined>)[key];
+        else (process.env as Record<string, string | undefined>)[key] = value;
+      }
+    };
+    try {
+      set({ NODE_ENV: "production" });
+      assert.equal(reviewOpen(), false);
+      set({ VERCEL_ENV: "preview", NODE_ENV: "production" });
+      assert.equal(reviewOpen(), true);
+      set({});
+      assert.equal(reviewOpen(), false);
+    } finally {
+      set(before);
+    }
+  });
+
+  it("answer 404 before they read the address", () => {
+    const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    // The image: the check is the first statement, and ?name= is read after it.
+    const route = source("../app/a/review/link-preview/route.tsx");
+    const refuse = route.indexOf('if (!reviewOpen()) return new Response("Not found", { status: 404 });');
+    assert.ok(refuse > 0);
+    assert.ok(refuse < route.indexOf("request.url"));
+    assert.equal(route.split("request.").length, 2);
+    assert.match(route, /export async function GET\(request: Request\) \{\n  if \(!reviewOpen\(\)\)/);
+    // The screens: the check comes before the state name and before ?brand=.
+    const page = source("../app/a/review/[state]/page.tsx");
+    const closed = page.indexOf("if (!reviewOpen()) notFound();");
+    assert.ok(closed > 0);
+    assert.ok(closed < page.indexOf("await Promise.all([params, searchParams])"));
+    assert.equal(page.split("await ").length, 2);
   });
 });
 
