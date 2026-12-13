@@ -171,7 +171,7 @@ How the migration for the limits builds its index: the file creates the table an
 
 The `grill` function builds the answer link with the rule in `functions/_shared/links.ts`. When `BASE_URL` is the hosted Grill Them address, the answer link of a Please Clarify clarification is on `https://pleaseclarify.com`. Every other answer link is on `BASE_URL`, and so are `answer_url` and `status_url`. A deployment with its own `BASE_URL` keeps every link on that address. The rule needs no new secret.
 
-The `status` function returns `brand_variant` to an authorized caller in every state: waiting, answered and expired. The answer page uses it to show the page of the right product on either domain. A refused reply (401 or 404) holds only an error.
+The `status` function returns `brand_variant` to an authorized caller in every state: waiting, answered and expired. The answer page uses it to show the page of the right product on either domain. A refused reply (401 or 404) holds no field of the clarification. A call with no credential gets `error` and one fixed `detail` line. Every other refused call gets only `error`.
 
 The web app and the functions can deploy in either order. A web app that is newer than the functions shows the neutral screen for a link that is already answered or expired, because those replies do not name a brand yet. Answer links that exist keep their address and keep working.
 

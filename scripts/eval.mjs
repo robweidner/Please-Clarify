@@ -45,6 +45,8 @@
 import {
   CLARIFY_TITLE, clarifySurface, crashy, decodeEntities, hasPricing, header, metaContents, snippet, textOf,
 } from "./clarify-surface.mjs";
+// This file only reads a reply that this script already has. It sends no request.
+import { CLARIFY_ORIGIN, clarifyLinks, clarifyStatus, refusedStatus } from "./answer-link-checks.mjs";
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
   console.error("NOT RUN: 0 checks ran. This is not a pass.");
@@ -139,7 +141,6 @@ async function hit(method, url, { headers, body, redirect } = {}) {
 
 const CLARIFY_URL = (process.env.CLARIFY_URL || "").replace(/\/$/, "");
 const LOCAL_BASE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
-const CLARIFY_ORIGIN = "https://pleaseclarify.com";
 
 // GET a path on the Please Clarify host without following redirects. fetch() drops a Host header,
 // so a local server gets the request through node:http. Returns null when there is no host to test.
@@ -188,18 +189,8 @@ function statusUrl(id, extra = {}) {
   return u.toString();
 }
 
-// The hosted Grill Them address. Only this one has a Please Clarify domain beside it.
-const HOSTED_GRILL = /^https:\/\/(www\.)?grillthem\.app$/;
 // Some checks need the functions of the change that added them. A failure there says so.
 const DEPLOY_HINT = "if the web app is newer than the functions, deploy the grill and status functions";
-
-function hostOf(url) {
-  try {
-    return new URL(url).host;
-  } catch {
-    return "";
-  }
-}
 
 function tokenFromPage(url) {
   try {
@@ -578,7 +569,8 @@ async function main() {
 
   if (!demo) {
     record("status without a token is unauthorized", "GET /api/status?id=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
-    record("a refused status reply holds only an error", "GET /api/status?id=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
+    record("status with no credential holds only the error and the fixed detail", "GET /api/status?id=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
+    record("status with a wrong token holds only the error", "GET /api/status?id=&t= (wrong token)", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
     record("answered reply names the brand for the answer token", "GET /api/status?id=&t= (after answer)", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
     record("answer token sees the pending demo question", "GET /api/status?id=&t=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
     record("Slackbot answer page stays private and does not burn the token", "GET /a/?t= (Slackbot)", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
@@ -597,14 +589,23 @@ async function main() {
         pass,
         pass ? "401 unauthorized" : snippet(res.text),
       );
-      const keys = res.json && typeof res.json === "object" ? Object.keys(res.json) : [];
-      const bare = !res.error && res.status === 401 && keys.length === 1 && keys[0] === "error";
+      // The two refusals of the status function. Neither holds a field of the clarification.
+      const bare = refusedStatus(res, "no-credential");
       record(
-        "a refused status reply holds only an error",
+        "status with no credential holds only the error and the fixed detail",
         "GET /api/status?id=",
         res,
-        bare,
-        bare ? "401; one field: error" : `fields=${keys.join(",") || "(none)"} :: ${snippet(res.text)}`,
+        bare.pass,
+        bare.pass ? bare.detail : `${bare.detail} :: ${snippet(res.text)}`,
+      );
+      const wrong = await hit("GET", statusUrl(demo.id, { t: `wrong-${MARKER}` }));
+      const refused = refusedStatus(wrong, "wrong-token");
+      record(
+        "status with a wrong token holds only the error",
+        "GET /api/status?id=&t= (wrong token)",
+        wrong,
+        refused.pass,
+        refused.pass ? refused.detail : `${refused.detail} :: ${snippet(wrong.text)}`,
       );
     }
 
@@ -1004,19 +1005,18 @@ async function main() {
     const page = typeof body.answer_page_url === "string" ? body.answer_page_url : "";
     const token = tokenFromPage(page);
     // Only the hosted Grill Them address has a Please Clarify domain beside it. Any other address keeps its links.
-    const pageBase = HOSTED_GRILL.test(BASE) ? CLARIFY_ORIGIN : BASE;
-    const apiHosts = [body.answer_url, body.status_url].map(hostOf);
+    const links = clarifyLinks(BASE, body);
     const created = !res.error && res.status === 201 && typeof body.request_id === "string" && Boolean(token);
-    const pass = created && page.startsWith(`${pageBase}/a/${body.request_id}?t=`) && apiHosts.every((h) => h && h !== hostOf(CLARIFY_ORIGIN));
+    const pass = created && links.pass;
     record(
       "Please Clarify answer link is on the Please Clarify domain",
       "POST /api/grill brand_variant=please-clarify",
       res,
       pass,
       pass
-        ? `201; page on ${hostOf(page)}; API on ${apiHosts.join(", ")}`
+        ? `201; page on ${links.pageHost}; API on ${links.apiHosts.join(", ")}`
         : created
-          ? `page on ${hostOf(page) || "(none)"}, expected ${hostOf(pageBase)}; API on ${apiHosts.join(", ")}; ${DEPLOY_HINT}`
+          ? `page on ${links.pageHost || "(none)"}, expected ${links.expectedPageHost}; API on ${links.apiHosts.map((h) => h || "(none)").join(", ")}, expected ${links.expectedApiHost}; ${DEPLOY_HINT}`
           : snippet(res.text),
     );
     const steps = [
@@ -1029,9 +1029,8 @@ async function main() {
       for (const [name, target, state] of steps) {
         if (state === "answered") await postAnswer(body.request_id, token, "Thursday");
         const reply = await hit("GET", statusUrl(body.request_id, { t: token }));
-        const leaked = state === "answered" && (Object.prototype.hasOwnProperty.call(reply.json ?? {}, "answer") || Object.prototype.hasOwnProperty.call(reply.json ?? {}, "answered_by"));
-        const ok = !reply.error && reply.status === 200 && reply.json?.status === state && reply.json?.brand_variant === "please-clarify" && !leaked;
-        record(name, target, reply, ok, ok ? `200 ${state}; brand_variant=please-clarify` : `status=${reply.json?.status}; brand_variant=${JSON.stringify(reply.json?.brand_variant)}; ${DEPLOY_HINT} :: ${snippet(reply.text)}`);
+        const { pass: ok, leaked } = clarifyStatus(reply, state);
+        record(name, target, reply, ok, ok ? `200 ${state}; brand_variant=please-clarify` : `status=${reply.json?.status}; brand_variant=${JSON.stringify(reply.json?.brand_variant)}; answer fields: ${leaked.join(", ") || "(none)"}; ${DEPLOY_HINT} :: ${snippet(reply.text)}`);
       }
     }
   }

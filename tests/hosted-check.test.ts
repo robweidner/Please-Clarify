@@ -14,6 +14,9 @@ import { clarifyMetadataFor } from "@/app/clarify/metadata";
 import ClarifyLanding from "@/components/ClarifyLanding";
 import { SAMPLES, clientWorkSampleId, sampleById } from "@/lib/clarify/samples";
 import { resolveBrand } from "@/lib/cloud/brand";
+import {
+  ANSWER_FIELDS, NO_CREDENTIAL_DETAIL, ROW_FIELDS, answerFieldsIn, clarifyLinks, clarifyStatus, refusedStatus,
+} from "../scripts/answer-link-checks.mjs";
 import { cardLabel, sampleCards } from "../scripts/clarify-samples.mjs";
 import { clarifySurface, hasPricing } from "../scripts/clarify-surface.mjs";
 
@@ -157,6 +160,156 @@ describe("hosted check of the landing page cards", () => {
   it("fails when a card is missing", () => {
     assert.deepEqual(sampleCards(q("permit")), { ok: false, shown: ["permit"] });
     assert.deepEqual(sampleCards("No sample question here."), { ok: false, shown: [] });
+  });
+});
+
+// A reply as scripts/eval.mjs holds it.
+const reply = (status: number, json: unknown) => ({ error: false, status, json, text: JSON.stringify(json) });
+
+describe("hosted check of a refused status reply", () => {
+  const noCredential = { error: "unauthorized", detail: NO_CREDENTIAL_DETAIL };
+  const wrongToken = { error: "unauthorized" };
+
+  it("knows the words of the status function for a call with no credential", () => {
+    const source = readFileSync(new URL("../supabase/functions/status/index.ts", import.meta.url), "utf8");
+    assert.equal(source.split(`detail: ${JSON.stringify(NO_CREDENTIAL_DETAIL)},`).length, 2);
+    // The reply to a wrong credential, in the same file.
+    assert.equal(source.split(`return json({ error: "unauthorized" }, 401);`).length, 2);
+  });
+
+  it("passes for each refusal as the status function sends it", () => {
+    assert.deepEqual(refusedStatus(reply(401, noCredential), "no-credential"), { pass: true, keys: ["detail", "error"], rowFields: [], detail: "401; fields: detail, error" });
+    assert.deepEqual(refusedStatus(reply(401, wrongToken), "wrong-token"), { pass: true, keys: ["error"], rowFields: [], detail: "401; fields: error" });
+  });
+
+  it("fails when one refusal has the body of the other", () => {
+    assert.equal(refusedStatus(reply(401, wrongToken), "no-credential").pass, false);
+    assert.equal(refusedStatus(reply(401, noCredential), "wrong-token").pass, false);
+  });
+
+  it("fails for other words, another error or another status", () => {
+    assert.equal(refusedStatus(reply(401, { ...noCredential, detail: "Sign in first." }), "no-credential").pass, false);
+    assert.equal(refusedStatus(reply(401, { ...noCredential, error: "forbidden" }), "no-credential").pass, false);
+    assert.equal(refusedStatus(reply(401, { error: "not_found" }), "wrong-token").pass, false);
+    for (const status of [200, 400, 403, 404, 500]) {
+      assert.equal(refusedStatus(reply(status, noCredential), "no-credential").pass, false, String(status));
+      assert.equal(refusedStatus(reply(status, wrongToken), "wrong-token").pass, false, String(status));
+    }
+    assert.equal(refusedStatus({ ...reply(401, wrongToken), error: true }, "wrong-token").pass, false);
+    for (const body of [null, undefined, "unauthorized", [], ["error"], {}]) assert.equal(refusedStatus(reply(401, body), "wrong-token").pass, false, JSON.stringify(body));
+  });
+
+  it("fails for every field of a clarification, with or without a value, and names it", () => {
+    for (const field of ROW_FIELDS) {
+      for (const value of ["x", null, "", 0, false]) {
+        const bare = refusedStatus(reply(401, { ...noCredential, [field]: value }), "no-credential");
+        assert.deepEqual({ pass: bare.pass, rowFields: bare.rowFields }, { pass: false, rowFields: [field] }, field);
+        const wrong = refusedStatus(reply(401, { ...wrongToken, [field]: value }), "wrong-token");
+        assert.deepEqual({ pass: wrong.pass, rowFields: wrong.rowFields }, { pass: false, rowFields: [field] }, field);
+        assert.match(wrong.detail, new RegExp(`row fields: ${field}$`));
+      }
+    }
+    // A field that is not a field of the clarification fails too: the body must be exact.
+    assert.equal(refusedStatus(reply(401, { ...wrongToken, hint: "x" }), "wrong-token").pass, false);
+  });
+
+  it("lists every field that the status function reads or adds", () => {
+    const source = readFileSync(new URL("../supabase/functions/status/index.ts", import.meta.url), "utf8");
+    // The read of one clarification is the one that names the most columns.
+    const select = [...source.matchAll(/select=([a-z_,]+)/g)].map((m) => m[1].split(",")).sort((x, y) => y.length - x.length)[0] ?? [];
+    assert.ok(select.length > 10, select.join(","));
+    // The reply never holds a hash or an account id. It holds the id as request_id.
+    const never = ["id", "asker_user_id", "read_token_hash", "token_hash", "recipient_user_id"];
+    for (const column of select.filter((c) => !never.includes(c))) assert.ok(ROW_FIELDS.includes(column), column);
+    for (const added of ["request_id", "untrusted_note"]) assert.ok(ROW_FIELDS.includes(added), added);
+  });
+});
+
+describe("hosted check of the links of a Please Clarify clarification", () => {
+  const id = "0b0e3a52-6f5e-4f2e-9f5b-2f1f6f0b7c11";
+  const created = (page: string, api: string) => ({
+    request_id: id, answer_page_url: `${page}/a/${id}?t=token`, answer_url: `${api}/api/answer`, status_url: `${api}/api/status?id=${id}&r=read`,
+  });
+
+  it("passes on the hosted service: the page on pleaseclarify.com, both API addresses on grillthem.app", () => {
+    for (const base of ["https://grillthem.app", "https://www.grillthem.app"]) {
+      assert.deepEqual(clarifyLinks(base, created("https://pleaseclarify.com", "https://grillthem.app")), {
+        pass: true, pageOk: true, apiOk: true, pageHost: "pleaseclarify.com", expectedPageHost: "pleaseclarify.com",
+        apiHosts: ["grillthem.app", "grillthem.app"], expectedApiHost: "grillthem.app",
+      }, base);
+    }
+  });
+
+  it("passes on a deployment with its own address when every link is on that address", () => {
+    for (const base of ["http://localhost:3000", "https://ask.example.com"]) {
+      const links = clarifyLinks(base, created(base, base));
+      assert.deepEqual({ pass: links.pass, page: links.pageHost, api: links.expectedApiHost }, { pass: true, page: new URL(base).host, api: new URL(base).host }, base);
+    }
+  });
+
+  it("fails for an API address on any host but the expected one", () => {
+    const hosted = "https://grillthem.app";
+    const page = "https://pleaseclarify.com";
+    for (const api of ["https://pleaseclarify.com", "https://www.grillthem.app", "https://example.com", "https://grillthem.app.example.com", "http://grillthem.app", "https://grillthem.app:8443"]) {
+      const both = clarifyLinks(hosted, created(page, api));
+      assert.deepEqual({ pass: both.pass, pageOk: both.pageOk, apiOk: both.apiOk }, { pass: false, pageOk: true, apiOk: false }, api);
+      // One wrong address is enough.
+      assert.equal(clarifyLinks(hosted, { ...created(page, hosted), answer_url: `${api}/api/answer` }).pass, false, api);
+      assert.equal(clarifyLinks(hosted, { ...created(page, hosted), status_url: `${api}/api/status?id=${id}&r=read` }).pass, false, api);
+    }
+    assert.equal(clarifyLinks("https://ask.example.com", created("https://ask.example.com", hosted)).pass, false);
+  });
+
+  it("fails for a missing API address", () => {
+    const good = created("https://pleaseclarify.com", "https://grillthem.app");
+    for (const field of ["answer_url", "status_url"]) {
+      for (const value of [undefined, null, "", 7, "/api/answer"]) {
+        const links = clarifyLinks("https://grillthem.app", { ...good, [field]: value });
+        assert.deepEqual({ pass: links.pass, apiOk: links.apiOk }, { pass: false, apiOk: false }, `${field} ${JSON.stringify(value)}`);
+      }
+    }
+  });
+
+  it("fails for a page on the wrong host", () => {
+    const hosted = "https://grillthem.app";
+    for (const page of [hosted, "https://www.pleaseclarify.com", "https://pleaseclarify.com.example.com", "http://pleaseclarify.com"]) {
+      const links = clarifyLinks(hosted, created(page, hosted));
+      assert.deepEqual({ pass: links.pass, pageOk: links.pageOk, apiOk: links.apiOk }, { pass: false, pageOk: false, apiOk: true }, page);
+    }
+    // A deployment with its own address has no second domain.
+    assert.equal(clarifyLinks("https://ask.example.com", created("https://pleaseclarify.com", "https://ask.example.com")).pass, false);
+    for (const body of [null, undefined, "x", [], {}]) assert.equal(clarifyLinks(hosted, body).pass, false, JSON.stringify(body));
+  });
+});
+
+describe("hosted check of the status reply for the answer token", () => {
+  const answered = { request_id: "id-1", status: "answered", asker: "Maya", answered_at: "2026-12-12T00:00:00Z", brand_variant: "please-clarify" };
+  const waiting = { request_id: "id-1", status: "pending", asker: "Maya", question: "Which day works?", options: ["Tuesday", "Thursday"], brand_variant: "please-clarify" };
+
+  it("passes for the waiting reply and for the answered reply as the status function sends them", () => {
+    assert.deepEqual(clarifyStatus(reply(200, waiting), "pending"), { pass: true, leaked: [] });
+    assert.deepEqual(clarifyStatus(reply(200, answered), "answered"), { pass: true, leaked: [] });
+  });
+
+  it("fails when the answered reply holds the answer text, the structured answers or the name", () => {
+    assert.deepEqual(ANSWER_FIELDS, ["answer", "answers", "answered_by"]);
+    for (const field of ANSWER_FIELDS) {
+      for (const value of ["Thursday", { day: { selected: ["Thursday"] } }, null, "", {}]) {
+        assert.deepEqual(clarifyStatus(reply(200, { ...answered, [field]: value }), "answered"), { pass: false, leaked: [field] }, `${field} ${JSON.stringify(value)}`);
+      }
+    }
+    assert.deepEqual(answerFieldsIn({ answers: {}, answer: "x", answered_by: "Dana", asker: "Maya" }), ["answer", "answers", "answered_by"]);
+    for (const body of [null, undefined, "answers", 7]) assert.deepEqual(answerFieldsIn(body), [], JSON.stringify(body));
+  });
+
+  it("fails without the brand, with another state, another status or a failed call", () => {
+    assert.equal(clarifyStatus(reply(200, { ...answered, brand_variant: undefined }), "answered").pass, false);
+    assert.equal(clarifyStatus(reply(200, { ...answered, brand_variant: "grill-them" }), "answered").pass, false);
+    assert.equal(clarifyStatus(reply(200, waiting), "answered").pass, false);
+    assert.equal(clarifyStatus(reply(200, answered), "pending").pass, false);
+    assert.equal(clarifyStatus(reply(401, answered), "answered").pass, false);
+    assert.equal(clarifyStatus({ ...reply(200, answered), error: true }, "answered").pass, false);
+    assert.equal(clarifyStatus(reply(200, null), "answered").pass, false);
   });
 });
 
