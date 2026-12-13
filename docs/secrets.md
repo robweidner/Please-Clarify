@@ -62,7 +62,7 @@ Notes:
 - The server routes of the web app read `SUPABASE_SERVICE_ROLE_KEY`. On 2026-12-12 the Supabase integration page for Vercel did not list this name. Look in your Vercel project. If the name is not there, set it in Vercel or in `prd_vercel`. Do not put it in `prd`.
 - If you do not use the Supabase integration for Vercel, set the four Supabase names of the web app yourself, in Vercel or in `prd_vercel`.
 - Set the two `NEXT_PUBLIC_*` names for your own project. If they are not set, the web app uses the values in `lib/supabase.ts`.
-- `VERCEL` is a system environment variable. [Vercel's documentation](https://vercel.com/docs/environment-variables/system-environment-variables) says that it shows that the system environment variables are exposed to the deployments of the project. A setting of the Vercel project turns this on or off. The web app reads the caller address from Vercel's header only when `VERCEL` is `1`. With the setting off, the web app handles a request as it does on a different host. Make sure that the setting is on for your project.
+- `VERCEL` is a system environment variable. [Vercel's documentation](https://vercel.com/docs/environment-variables/system-environment-variables) says that it shows that the system environment variables are exposed to the deployments of the project. The Vercel project setting "Enable access to System Environment Variables" turns this on or off. You find it in the project settings, under Environment Variables. The web app reads the caller address from Vercel's header only when `VERCEL` is `1`. With the setting off, the web app handles a request as it does on a different host. Make sure that the setting is on for your project.
 
 ## Recommended Doppler layout
 

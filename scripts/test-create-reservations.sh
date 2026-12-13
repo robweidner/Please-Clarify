@@ -12,8 +12,9 @@
 #
 # Never point it at a deployed project. The script has two guards:
 #
-#   1. Before it opens a session, it reads the connection settings. PGHOST must be 127.0.0.1, ::1,
-#      localhost or a socket directory. PGHOSTADDR must be unset or a loopback address. PGSERVICE and
+#   1. Before it opens a session, it reads the connection settings. PGHOST must be one host: 127.0.0.1,
+#      ::1, localhost or a socket directory. A list of hosts with commas is refused, because a later
+#      entry can name another machine. PGHOSTADDR must be unset or a loopback address. PGSERVICE and
 #      PGSERVICEFILE must be unset, because a service file can name another host.
 #   2. In every session, the first statement asks the server for the address of its end of the
 #      connection. The session stops before the next statement when that address is not a loopback
@@ -21,6 +22,10 @@
 #
 # Limit: a tunnel or a proxy on this machine that passes the connection to another machine can look
 # local to both guards. Do not run the script while such a tunnel listens on the port that you give.
+#
+# At the end the script drops only what this run made: the database, after its create succeeded, and
+# each role that it made. A database with the same name that a stopped run left behind stays.
+# tests/database-test-script.test.ts tests the first guard and this rule, with no database.
 
 set -euo pipefail
 
@@ -30,7 +35,9 @@ refuse() {
 }
 
 # Guard 1: the connection settings, before any session.
+# libpq reads a comma in PGHOST as a list of hosts, so the test for a comma comes first.
 case "${PGHOST:-}" in
+  *,*) refuse "PGHOST is \"$PGHOST\", a list of hosts. Give one host." ;;
   127.0.0.1 | ::1 | localhost | /*) ;;
   "") refuse "PGHOST is not set. Set it to 127.0.0.1, ::1, localhost or a socket directory." ;;
   *) refuse "the host \"$PGHOST\" is not this machine." ;;
@@ -46,6 +53,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 migration="${MIGRATION_FILE:-$here/../supabase/migrations/20261212190511_create_reservations.sql}"
 db="create_limits_test_$$"
 out="$(mktemp -d)"
+made_db=0
 made_roles=()
 
 # Guard 2: the first statement of every session. It raises an error when the server's end of the
@@ -70,7 +78,9 @@ held() { sql -c "select count(*) from public.create_reservations where bucket = 
 host="$(admin -c '\echo :HOST')"
 
 cleanup() {
-  admin -c "drop database if exists $db with (force)" >/dev/null 2>&1 || true
+  if [ "$made_db" = 1 ]; then
+    admin -c "drop database if exists $db with (force)" >/dev/null 2>&1 || true
+  fi
   for role in ${made_roles[@]+"${made_roles[@]}"}; do
     admin -c "drop role if exists $role" >/dev/null 2>&1 || true
   done
@@ -104,7 +114,10 @@ for role in anon authenticated service_role; do
     made_roles+=("$role")
   fi
 done
+# The name holds the process id, and a stopped run can leave a database with the same name. Then this
+# statement fails, and cleanup leaves that database as it is.
 admin -c "create database $db"
+made_db=1
 # The migration names the job scheduler. This stand-in keeps what the migration schedules.
 sql -f - <<'SQL'
 create schema cron;
