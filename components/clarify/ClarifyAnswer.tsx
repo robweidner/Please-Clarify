@@ -21,7 +21,7 @@ export function ClientSettled({ asker, submission }: { asker: string; submission
   );
 }
 
-// `focus` is true after the client pressed "Try again": the question that then opens takes the focus.
+// `focus` is true after the visitor pressed "Try again": the screen that then opens takes the focus.
 // The tab title of this page is BRAND_TITLE in lib/answer-link.ts. The answer page sets it.
 export default function ClarifyAnswer({ link, focus = false }: { link: AnswerLink; focus?: boolean }) {
   const { info, loadErr, load, state, error } = link;
@@ -48,11 +48,13 @@ export default function ClarifyAnswer({ link, focus = false }: { link: AnswerLin
   } else if (state === "done" && submission) {
     body = <ClientSettled asker={asker} submission={submission} />;
   } else if (info.status === "answered") {
-    body = <QuietMessage title="This one is already settled." body={`${hasYourAnswer(asker)} There is nothing more to do.`} />;
+    // An answered link that was not answered in this visit. The visitor can be a different person, so
+    // the page shows no answer and no name, and it does not say who answered.
+    body = <QuietMessage title="This question has already been answered." body="You can close this page." focus={focus} />;
   } else if (info.status === "expired") {
-    body = <QuietMessage title="This question has closed." body="You do not need to do anything." />;
+    body = <QuietMessage title="This question has closed." body="You do not need to do anything." focus={focus} />;
   } else if (info.status !== "pending" || questions.length === 0) {
-    body = <QuietMessage title="This link did not open a question." body="Please check that you opened the whole link." />;
+    body = <QuietMessage title="This link did not open a question." body="Please check that you opened the whole link." focus={focus} />;
   } else {
     body = (
       <QuestionForm

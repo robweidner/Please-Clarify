@@ -116,7 +116,9 @@ describe("Please Clarify answer page", () => {
 
   it("uses the quiet messages", () => {
     const text = (state: AnswerLink) => renderToStaticMarkup(<ClarifyAnswer link={state} />);
-    assert.match(text(STATES.answered), /This one is already settled\..*Rob has your answer\. There is nothing more to do\./);
+    // A link that was answered before this visit. The page names no one and shows no answer.
+    assert.match(text(STATES.answered), /This question has already been answered\..*You can close this page\./);
+    assert.doesNotMatch(text(STATES.answered), /Rob|your answer|settled/i);
     assert.match(text(STATES.expired), /This question has closed\..*You do not need to do anything\./);
     assert.match(text(STATES.invalid), /This link did not open a question\..*Please check that you opened the whole link\./);
     assert.match(text(STATES.noQuestions), /This link did not open a question\./);

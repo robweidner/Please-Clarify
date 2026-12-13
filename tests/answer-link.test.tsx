@@ -9,7 +9,7 @@ import AnswerPage, { AnswerView, linkBrand } from "@/app/a/[id]/AnswerPage";
 import GrillAnswer from "@/app/a/[id]/GrillAnswer";
 import type { AnswerLink } from "@/app/a/[id]/useAnswerLink";
 import { REVIEW_STATES, reviewInfo, reviewOpen, reviewState, type ReviewEnv } from "@/app/a/review/states";
-import ClarifyAnswer from "@/components/clarify/ClarifyAnswer";
+import ClarifyAnswer, { ClientSettled } from "@/components/clarify/ClarifyAnswer";
 import { BRAND_TITLE, NEUTRAL_THEME, NEUTRAL_TITLE, hasCredentials, knownBrand, readReply, type Info } from "@/lib/answer-link";
 import { PREVIEW_SIZE, previewFirstName, previewLines, previewMetadata, previewTitle } from "@/lib/clarify/preview";
 import { PreviewCard } from "@/lib/clarify/preview-card";
@@ -231,6 +231,101 @@ describe("neutral answer page", () => {
       assert.match(screen, /<svg aria-hidden="true" width="38" height="38"/, name);
       assert.ok(words(screen).length > 0, name);
     }
+  });
+});
+
+// An answered link that someone opens again. The visitor can be a different person from the one who
+// answered, so the fields below are what the page must not show. `answer` and `answered_by` are not in a
+// reply for the answer token. They are here so that a later change cannot start to show them.
+const reopened = (brand: string, more: Record<string, unknown> = {}) => ({
+  request_id: "id-1", status: "answered", asker: "Maya Okafor", brand_variant: brand, question: "Which day works for our first call?",
+  options: ["Tuesday", "Thursday"], context: "For the Hartwell kitchen.", answer: "Thursday", answered_by: "Dana Reyes", ...more,
+}) as Info;
+
+describe("reopened answered link on the Please Clarify page", () => {
+  const screen = html(link(reopened("please-clarify")));
+
+  it("says that the question is answered, in the words of the neutral screen, and nothing else", () => {
+    assert.match(screen, /<h1[^>]*>This question has already been answered\.<\/h1><p[^>]*>You can close this page\.<\/p>/);
+    assert.equal(
+      words(screen),
+      "This question has already been answered. You can close this page. Sent with Please Clarify . It never asks for passwords, codes or payment.",
+    );
+  });
+
+  it("has the Please Clarify look, not the neutral one", () => {
+    assert.match(screen, /^<main data-brand="please-clarify"/);
+    assert.doesNotMatch(screen, /data-answer-look/);
+    assert.match(screen, /<div role="status" class="[^"]*"><h1 class="m-0 font-display text-\[22px\] font-normal leading-7">/);
+    assert.equal(screen, renderToStaticMarkup(<ClarifyAnswer link={link(reopened("please-clarify"))} />));
+  });
+
+  it("replays no answer, no name of the person who answered and no name of the asker", () => {
+    for (const pattern of [...PRIVATE, /Dana/, /Reyes/, /has your answer/i, /your answer/i, /Thank you/i, /Settled/, /<button|<input|<textarea/]) assert.doesNotMatch(screen, pattern, String(pattern));
+    // The screen is the same for every asker, answer and name, and with an answer left in the page state.
+    const bare = html(link({ status: "answered", brand_variant: "please-clarify" }));
+    assert.equal(screen, bare);
+    assert.equal(html(link(reopened("please-clarify", { asker: "Rob", answer: "Tuesday", answered_by: "Sam" }))), bare);
+    assert.equal(html(link(reopened("please-clarify"), { sent: "Thursday" })), bare);
+  });
+
+  it("is also what a visitor gets when the answer call finds the question already answered", () => {
+    // The hook sets the state to answered and leaves `state` idle. Nothing was sent in this visit.
+    assert.equal(html(link(reopened("please-clarify"), { state: "idle", sent: "", error: "" })), screen);
+  });
+
+  it("leaves the screen of an answer that was just sent as it is", () => {
+    const sent = renderToStaticMarkup(<ClientSettled asker="Maya" submission={{ answers: {}, summary: "Thursday", name: "Dana", entries: [{ answer: "Thursday" }] }} />);
+    assert.equal(words(sent), "Settled. Maya has your answer. Thursday Thank you, Dana. You can close this page.");
+    assert.doesNotMatch(sent, /already been answered/);
+  });
+});
+
+describe("reopened answered link on the Grill Them page", () => {
+  it("keeps the words that the page has today", () => {
+    const screen = html(link(reopened("grill-them")));
+    assert.doesNotMatch(screen, /data-answer-look|data-brand="please-clarify"/);
+    assert.equal(screen, renderToStaticMarkup(<GrillAnswer link={link(reopened("grill-them"))} />));
+    assert.match(screen, /<div class="[^"]*" role="status"><p class="text-xl font-semibold leading-snug">Already answered — Maya Okafor has your answer\.<\/p><p class="mt-2 text-white\/60">Nothing more to do here\.<\/p><\/div>/);
+    for (const pattern of [/Thursday/, /Tuesday/, /Dana/, /Reyes/, /Hartwell/, /Which day/]) assert.doesNotMatch(screen, pattern, String(pattern));
+  });
+});
+
+describe("focus after Try again", () => {
+  // "Try again" is on the neutral screen of a failed read. The screen that opens after it gets
+  // focus={true}, whatever its look. These tests check that each such screen has an element that can
+  // take the focus. A test in a browser checks the move itself.
+  const settled = (brand?: string) => ["answered", "expired", "invalid"].map((status) => link({ status, asker: "Maya Okafor", ...(brand ? { brand_variant: brand } : {}) }));
+
+  it("gives every Grill Them screen a focus target, and changes nothing without a retry", () => {
+    const pending = link({ ...waiting, brand_variant: "grill-them" });
+    assert.match(html(pending, true), /<h1 id="q-0" tabindex="-1"[^>]*>Which day works for our first call\?<\/h1>/);
+    for (const state of settled("grill-them")) {
+      const name = state.info!.status;
+      assert.match(html(state, true), /<div class="[^"]*" role="status"><p tabindex="-1" class="text-xl font-semibold leading-snug outline-none">/, name);
+      // With no retry, the page is the saved Grill Them page.
+      assert.doesNotMatch(html(state), /tabindex|outline-none/, name);
+      assert.equal(html(state), renderToStaticMarkup(<GrillAnswer link={state} />), name);
+      assert.equal(html(state, true), renderToStaticMarkup(<GrillAnswer link={state} focus />), name);
+    }
+  });
+
+  it("gives every Please Clarify screen a focus target", () => {
+    const pending = link({ ...waiting, brand_variant: "please-clarify" });
+    assert.match(html(pending, true), /<h1 id="[^"]*" tabindex="-1"[^>]*>.*Which day works for our first call\?/);
+    for (const state of settled("please-clarify")) {
+      const name = state.info!.status;
+      assert.match(html(state, true), /<div role="status" class="[^"]*"><h1 tabindex="-1" class="m-0 font-display text-\[22px\] font-normal leading-7 outline-none">/, name);
+      assert.doesNotMatch(html(state), /tabindex/, name);
+      assert.equal(words(html(state, true)), words(html(state)), name);
+    }
+  });
+
+  it("gives every neutral screen a focus target", () => {
+    for (const [name, state] of Object.entries(NEUTRAL)) {
+      assert.match(html(state, true), /<h1[^>]* tabindex="-1"/, name);
+    }
+    for (const state of settled()) assert.match(html(state, true), /<h1 tabindex="-1"/, state.info!.status);
   });
 });
 

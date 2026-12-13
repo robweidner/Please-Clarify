@@ -20,11 +20,12 @@ export function linkBrand(link: AnswerLink): BrandVariant | null {
   return link.unavailable || link.loadErr ? null : knownBrand(link.info?.brand_variant);
 }
 
-// The look for one state of a link. `focus` is true after the visitor pressed "Try again".
+// The look for one state of a link. `focus` is true after the visitor pressed "Try again": the screen
+// that then opens takes the focus, in each of the three looks.
 export function AnswerView({ link, focus = false }: { link: AnswerLink; focus?: boolean }) {
   const brand = linkBrand(link);
   if (brand === "please-clarify") return <ClarifyAnswer link={link} focus={focus} />;
-  if (brand === "grill-them") return <GrillAnswer link={link} />;
+  if (brand === "grill-them") return <GrillAnswer link={link} focus={focus} />;
   return <NeutralAnswer link={link} focus={focus} />;
 }
 

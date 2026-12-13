@@ -136,11 +136,13 @@ export function SettledHeading({ line }: { line: string }) {
   );
 }
 
-// A quiet message: one full screen, a heading and a plain line, sometimes a button.
-export function QuietMessage({ title, body, action }: { title: string; body: string; action?: React.ReactNode }) {
+// A quiet message: one full screen, a heading and a plain line, sometimes a button. `focus` moves the
+// keyboard and the screen reader to the heading when the message appears.
+export function QuietMessage({ title, body, action, focus = false }: { title: string; body: string; action?: React.ReactNode; focus?: boolean }) {
+  const heading = useFocusOnMount<HTMLHeadingElement>(focus);
   return (
     <div role="status" className={`${cardClass} mt-6 items-start px-6 py-5 sm:mt-10`}>
-      <h1 className="m-0 font-display text-[22px] font-normal leading-7">{title}</h1>
+      <h1 ref={heading} tabIndex={focus ? -1 : undefined} className={`m-0 font-display text-[22px] font-normal leading-7${focus ? " outline-none" : ""}`}>{title}</h1>
       <p className="mt-1.5 text-[15px] leading-[22px] text-walnut">{body}</p>
       {action}
     </div>
