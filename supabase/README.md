@@ -34,7 +34,7 @@ Secrets:
 - `CALLER_HASH_SECRET` (function secret, required): a long random value. Without it, every create returns status 500 and names this secret. The function does not store a caller address. It stores an HMAC of the address, with this secret as the key. IPv4 counts the full address and IPv6 counts the /64. The key holds no date, so the count holds across midnight. The trade-off is this: while the secret stays the same, one address always gives the same hash. See "How long the database holds a hash" below. When you change this secret, the counts of callers with no credential start again.
 - `FORWARD_SECRET` (function secret and web app environment, same value): a second long random value. It is never the service-role key. The `grill` function sees the web app and the `mcp` function as the caller. They pass the caller address on in `x-grill-caller-address`, and they sign it in `x-grill-forward-signature`. The signature is the time in seconds and an HMAC-SHA256 of that time and the address, with this secret as the key. No request carries the secret itself. The `grill` function accepts a signature for 60 seconds before and after its time, and only for the address that it signs. It ignores a forwarded address that has no such signature. The clock of the web host and the clock of the functions must agree within those 60 seconds.
 - `FORWARD_SECRET_PREVIOUS` (function secret, only while you change `FORWARD_SECRET`): the old value. The functions accept a signature made with either value. This secret counts only together with `FORWARD_SECRET`. When `FORWARD_SECRET` is unset or empty, the functions accept no signature, and each caller that comes through a forwarder shares one count.
-- `CALLER_ADDRESS_HEADER` (web app environment, only on a host other than Vercel): the request header in which your host puts the caller address and replaces any value that the caller sent. On Vercel the web app reads `x-vercel-forwarded-for` and ignores this value. With no header named, the web app vouches for no address. Never set `VERCEL` on another host. With `VERCEL=1` the forwarder trusts `x-vercel-forwarded-for`, and on another host the caller can send that header.
+- `CALLER_ADDRESS_HEADER` (web app environment, only on a host other than Vercel): the request header in which your host puts the caller address and replaces any value that the caller sent. On Vercel the web app reads `x-vercel-forwarded-for` and ignores this value. The web app knows that it runs on Vercel only when `VERCEL` is `1`. Vercel sets `VERCEL` when the project setting "Enable access to System Environment Variables" is on. You find it in the project settings, under Environment Variables. With that setting off, the web app handles a request as it does on another host. Keep the setting on. With no header named, the web app vouches for no address. Never set `VERCEL` on another host. With `VERCEL=1` the forwarder trusts `x-vercel-forwarded-for`, and on another host the caller can send that header.
 - The three numbers in the table (function secrets, optional).
 
 How long the database holds a hash:
@@ -96,17 +96,34 @@ A rollback is a redeploy of the functions from the first stage. The table, the f
 
 ### The hosted check
 
-The hosted check reads from and writes to the service that it names. Run it only for a deploy that the owner authorized. It needs an opt-in for each run:
+The hosted check reads from and writes to the service that it names. Run it only for a deploy that the owner authorized. It needs an opt-in for each run. The script accepts two: the variable `EVAL_LIVE=1` and the argument `--live`.
 
 ```bash
 EVAL_LIVE=1 node scripts/eval.mjs
+node scripts/eval.mjs --live
 ```
 
-Without `EVAL_LIVE=1` the script sends no request and checks nothing. An exit status of 0 is not enough proof. The check passed only when the summary line has the form `<number> passed, 0 failed, <number> total`, with a number above zero. From this version on, the script exits with status 2 when no check ran. The script of the first-stage commit exits with status 0 in that case.
+Without one of the two, the script sends no request and checks nothing. No other value of `EVAL_LIVE` is an opt-in. An exit status of 0 is not enough proof. The check passed only when the summary line has the form `<number> passed, 0 failed, <number> total`, with a number above zero. From this version on, the script exits with status 2 when no check ran. The script of the first-stage commit exits with status 0 in that case.
 
 ### Owner check after the functions with the limits
 
-Make one create with no key. It must succeed. That create calls `reserve_create`, so it proves the function and the table.
+A create that succeeds is not enough proof. The functions of the first stage also accept a create, and they use neither `reserve_create` nor the table. Do the three steps in this order:
+
+1. Make sure that the deployed `grill` and `mcp` functions are the functions with the limits. Use the output of your deploy in step 5 of the deploy order, and the function list of the project.
+2. Write down the time. Then make one create with no key. It must succeed.
+3. On the deployed database, run the statement below with the time from step 2. It only reads, and it returns a number and no hash.
+
+```sql
+select count(*) as new_reservations
+from public.create_reservations
+where bucket like 'address:%' and created_at >= '<time from step 2>';
+```
+
+The number must be 1 or more. A create with no key makes one reservation in a count whose name starts with `address:`.
+
+This check has a limit. The statement counts the reservations of all callers with no key from that time on. It cannot show which caller made a reservation. So a number of 1 or more shows only this: the table got one or more reservations of callers with no key at or after the time from step 2. It does not prove that one of them is from your create. A create of another caller in the same period gives the same number. Keep the time between step 2 and step 3 short, so that a reservation of another caller is less probable. The number also does not show which function accepted your create. Step 1 is the evidence for that: the functions with the limits accept a create only after `reserve_create` allows it.
+
+A number of 0 shows that the table has no such reservation from that time on. Then your create succeeded and made no reservation. First make sure that the time in the statement is correct for the clock and the time zone of the database, because a time that is too late also gives 0. Then do step 1 again.
 
 ### Owner check of the job
 
@@ -128,7 +145,14 @@ select now() - min(created_at) as age_of_oldest_row from public.create_reservati
 - The second statement returns the last runs. Each has the status `succeeded`, and the newest started less than 20 minutes ago.
 - The third statement returns the age of the oldest row. It is empty when the table has no row. Otherwise it is below 1 hour and 20 minutes.
 
-If one of the three is wrong, the job does not delete the old rows. The counts stay correct, but the table keeps each hash until the job runs again.
+What a wrong result means:
+
+- The first statement returns no row, or `active` is false: the job is not scheduled. It deletes no row.
+- The third statement returns 1 hour and 20 minutes or more: old rows are still in the table. The job did not delete them.
+- The second statement shows a run with the status `failed`: that run deleted nothing. Its `return_message` holds the error.
+- The second statement returns no run, or the newest run has not ended: this alone does not prove that the job failed. The history of the scheduler can be off or cleared, and a run can be in progress. Wait ten minutes, run the three statements again, and use the third statement to decide.
+
+In each of these cases the counts stay correct. While the job does not delete the old rows, the table keeps each hash.
 
 ## Migrations
 
