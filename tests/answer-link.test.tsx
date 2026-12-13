@@ -282,12 +282,39 @@ describe("reopened answered link on the Please Clarify page", () => {
 });
 
 describe("reopened answered link on the Grill Them page", () => {
-  it("keeps the words that the page has today", () => {
-    const screen = html(link(reopened("grill-them")));
+  const screen = html(link(reopened("grill-them")));
+
+  it("says that the question is answered, in the words of the neutral screen", () => {
+    assert.match(screen, /<div class="[^"]*" role="status"><p class="text-xl font-semibold leading-snug">This question has already been answered\.<\/p><p class="mt-2 text-white\/60">You can close this page\.<\/p><\/div>/);
+    // The two sentences are the ones that the Please Clarify page and the neutral screen show.
+    const sentences = /This question has already been answered\. You can close this page\./;
+    for (const other of [html(link(reopened("please-clarify"))), html(NEUTRAL.answered)]) assert.match(words(other), sentences);
+    assert.equal(words(screen), "This question has already been answered. You can close this page. This is one quick question. It never asks for passwords, codes, or payment.");
+  });
+
+  it("has the Grill Them look, not the Please Clarify one or the neutral one", () => {
     assert.doesNotMatch(screen, /data-answer-look|data-brand="please-clarify"/);
     assert.equal(screen, renderToStaticMarkup(<GrillAnswer link={link(reopened("grill-them"))} />));
-    assert.match(screen, /<div class="[^"]*" role="status"><p class="text-xl font-semibold leading-snug">Already answered — Maya Okafor has your answer\.<\/p><p class="mt-2 text-white\/60">Nothing more to do here\.<\/p><\/div>/);
-    for (const pattern of [/Thursday/, /Tuesday/, /Dana/, /Reyes/, /Hartwell/, /Which day/]) assert.doesNotMatch(screen, pattern, String(pattern));
+  });
+
+  it("replays no answer, no name of the person who answered and no name of the asker", () => {
+    for (const pattern of [...PRIVATE, /Dana/, /Reyes/, /Already answered/, /has your answer/i, /your answer/i, /Nothing more/, /Got it/, /<button|<input|<textarea/]) assert.doesNotMatch(screen, pattern, String(pattern));
+    // The screen is the same for every asker, answer and name, and with an answer left in the page state.
+    const bare = html(link({ status: "answered", brand_variant: "grill-them" }));
+    assert.equal(screen, bare);
+    assert.equal(html(link(reopened("grill-them", { asker: "Rob", answer: "Tuesday", answered_by: "Sam" }))), bare);
+    assert.equal(html(link(reopened("grill-them"), { sent: "Thursday" })), bare);
+  });
+
+  it("is also what a visitor gets when the answer call finds the question already answered", () => {
+    // The hook sets the state to answered and leaves `state` idle. Nothing was sent in this visit.
+    assert.equal(html(link(reopened("grill-them"), { state: "idle", sent: "", error: "" })), screen);
+  });
+
+  it("leaves the screen of an answer that was just sent as it is", () => {
+    const sent = html(link({ ...waiting, brand_variant: "grill-them" }, { state: "done", sent: "Thursday" }));
+    assert.equal(words(sent).split(" Want easy follow-ups?")[0], "Got it, thanks! Maya Okafor has your answer. Thursday You can close this page.");
+    assert.doesNotMatch(sent, /already been answered/);
   });
 });
 
