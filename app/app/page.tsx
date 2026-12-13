@@ -8,7 +8,7 @@ import { contextPhrase, contextSentence, isTone, safeAnswerUrl, shareMessage, ty
 import { alertState, playChime, primeAudio, requestAlerts, type AlertState } from "@/lib/notify";
 import AnsweredBanner from "@/components/AnsweredBanner";
 import ShareCard, { type ShareMeta } from "@/components/ShareCard";
-import { BellIcon } from "@/components/icons";
+import { BellIcon, OpenIcon } from "@/components/icons";
 import ActivityFeed from "@/components/hub/ActivityFeed";
 import BuddiesPanel from "@/components/hub/BuddiesPanel";
 import ConnectPanel from "@/components/hub/ConnectPanel";
@@ -18,7 +18,13 @@ import OutboxList from "@/components/hub/OutboxList";
 import { useBuddies, type Buddy, type Sb } from "@/components/hub/api";
 import { blankForm, buildQuestions, type Form } from "@/components/hub/form";
 import { headerPill, pill, sectionTitle } from "@/components/hub/ui";
+import { signInWithGoogle } from "@/components/SignInButton";
+import { REPLY_RETURN_PARAM, replyIdFromHash, takeReplyReturn } from "@/lib/clarify/reply-return";
+import { useClarifyReplies } from "@/components/hub/useClarifyReplies";
 import { useGrills } from "@/components/hub/useGrills";
+import ClarifyWorkspace from "@/components/hub/ClarifyWorkspace";
+import { replyLocation, type ReplyView } from "@/components/hub/clarify-replies";
+import clarifyStyle from "@/components/hub/ClarifyWorkspace.module.css";
 
 type Tab = "outbox" | "inbox" | "buddies" | "connect";
 const TABS: { id: Tab; label: string; hint: string }[] = [
@@ -28,6 +34,8 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "connect", label: "Connect", hint: "API keys, agent setup and email alerts" },
 ];
 const isTab = (v: string): v is Tab => TABS.some((t) => t.id === v);
+
+type View = Tab | ReplyView;
 
 const MAX_BANNERS = 3; // the sticky banner stack must not cover the whole screen
 
@@ -66,13 +74,13 @@ function readMeta(raw: unknown): Record<string, ShareMeta> {
 }
 
 // POST /api/grill failures, in words the person can act on.
-function sendError(status: number, j: { error?: string; detail?: string }): string {
+function sendError(status: number, j: { error?: string; detail?: string }, clarify = false): string {
   switch (j.error) {
-    case "parent_not_found": return "The grill you are following up on is no longer available. Tap “Send as new” and try again.";
-    case "buddy_not_found": return "That buddy no longer exists. Pick another recipient and try again.";
+    case "parent_not_found": return clarify ? "The original question is unavailable. Choose “Send as new” to continue." : "The grill you are following up on is no longer available. Tap “Send as new” and try again.";
+    case "buddy_not_found": return clarify ? "That contact is unavailable. Choose another recipient." : "That buddy no longer exists. Pick another recipient and try again.";
     case "invalid_questions": return "One of the questions could not be accepted. Keep each short label under 16 characters and each option unique.";
     case "unauthorized": return "Your session ended. Sign in again to send.";
-    default: return j.detail || j.error || `Request failed (${status})`;
+    default: return clarify ? "Could not send the question. Try again." : j.detail || j.error || `Request failed (${status})`;
   }
 }
 
@@ -98,23 +106,64 @@ async function copyText(text: string): Promise<boolean> {
 export default function AppPage() {
   const [sb] = useState(() => supabaseBrowser());
   const [user, setUser] = useState<User | null>(null);
+  const [signInReply, setSignInReply] = useState<string | null>(null);
   useEffect(() => {
     const { data } = sb.auth.onAuthStateChange((_event, session) => {
+      if (isClarifyHost(window.location.host)) {
+        const url = new URL(window.location.href);
+        const returning = url.searchParams.get(REPLY_RETURN_PARAM) === "1";
+        let intended: string | null = null;
+        try { intended = takeReplyReturn(window.sessionStorage); } catch { /* Storage may be blocked. */ }
+        if (returning) {
+          url.searchParams.delete(REPLY_RETURN_PARAM);
+          if (session && !url.hash && intended) url.hash = `answered/${intended}`;
+          window.history.replaceState(window.history.state, "", url);
+        }
+        const reply = replyIdFromHash(url.hash);
+        if (!session && reply) {
+          setSignInReply(reply);
+          setUser(null);
+          return;
+        }
+      }
       setUser(session?.user ?? null);
       if (!session) window.location.replace("/");
     });
-    return () => data.subscription.unsubscribe();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && isClarifyHost(window.location.host)) {
+        try { takeReplyReturn(window.sessionStorage); } catch { /* Storage may be blocked. */ }
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      data.subscription.unsubscribe();
+    };
   }, [sb]);
 
+  if (!user && signInReply) return (
+    <main className={clarifyStyle.workspace}>
+      <div className={clarifyStyle.wrap}>
+        <h1 className="mb-4 text-2xl font-semibold">Sign in to see this reply</h1>
+        <button type="button" className={clarifyStyle.primary} onClick={() => void signInWithGoogle(replyIdFromHash(window.location.hash))}>Sign in with Google</button>
+        <a href="/" className={`${clarifyStyle.link} ml-4`}>Cancel</a>
+      </div>
+    </main>
+  );
   if (!user) return <main className="grid min-h-screen place-items-center text-white/50">Loading...</main>;
-  return <Hub key={user.id} user={user} sb={sb} />;
+  return <Hub key={user.id} user={user} sb={sb} clarify={isClarifyHost(window.location.host)} />;
 }
 
 // The Clarification Hub: Outbox (build, sent, threads), Inbox (grills waiting on me),
 // Buddies (contacts and their history) and Connect (keys, agent setup, email alerts).
-function Hub({ user, sb }: { user: User; sb: Sb }) {
+function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
   const me = askerFor(user);
-  const [tab, setTab] = useState<Tab>("outbox");
+  const [location, setLocation] = useState<{ view: View; selection: string; fromHistory?: boolean }>(() => {
+    const hash = window.location.hash;
+    const id = hash.slice(1);
+    return (clarify && replyLocation(hash)) || { view: isTab(id) ? id : clarify ? "answered" : "outbox", selection: "" };
+  });
+  const { view: tab, selection } = location;
   // Buddies and Connect load their data on first visit, then stay mounted so nothing typed is lost.
   const [visited, setVisited] = useState<Record<Tab, boolean>>({ outbox: true, inbox: true, buddies: false, connect: false });
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -125,7 +174,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
   const [toast, setToast] = useState("");
   const [canShare, setCanShare] = useState(false);
   const [alerts, setAlerts] = useState<AlertState>("unsupported");
-  const [f, setF] = useState<Form>(() => blankForm("friendly"));
+  const [f, setF] = useState<Form>(() => blankForm(clarify ? "professional" : "friendly"));
   // The grill on the big share card, and whether its link failed to save in this browser.
   const [card, setCard] = useState<Grill | null>(null);
   const [unsaved, setUnsaved] = useState("");
@@ -134,9 +183,13 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
 
   const onIncoming = useCallback((fresh: Grill[]) => {
     const who = displayName(fresh[0].asker);
-    setToast(fresh.length > 1 ? `${fresh.length} new grills are waiting in your Inbox.` : `${who} just grilled you. It is waiting in your Inbox.`);
-  }, []);
-  const { grills, live, loadErr, ready, flips, track, patch, dismiss, dismissAll, refresh } = useGrills(sb, user.id, onIncoming);
+    setToast(clarify
+      ? (fresh.length > 1 ? `${fresh.length} new questions are waiting in your inbox.` : `${who} sent you a question.`)
+      : (fresh.length > 1 ? `${fresh.length} new grills are waiting in your Inbox.` : `${who} just grilled you. It is waiting in your Inbox.`));
+  }, [clarify]);
+  const replies = useClarifyReplies(sb, user.id, clarify && tab === "answered" ? selection : "");
+  const { grills, live, loadErr, ready, flips, track, patch, dismiss, dismissAll, refresh } =
+    useGrills(sb, user.id, onIncoming, clarify, clarify ? replies.load : undefined);
   const buddies = useBuddies(sb);
 
   const sent = useMemo(() => grills.filter((g) => isSent(g, user.id)), [grills, user.id]);
@@ -149,19 +202,38 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
   const linksKey = `grill-them:links:${user.id}`;
   const metaKey = `grill-them:share:${user.id}`;
 
-  const go = useCallback((next: Tab) => {
-    setTab(next);
-    setVisited((v) => (v[next] ? v : { ...v, [next]: true }));
-    // Keep the tab in the address bar so a reload or a shared link opens the same view.
-    try { window.history.replaceState(null, "", next === "outbox" ? window.location.pathname + window.location.search : `#${next}`); } catch { /* sandboxed frame */ }
-  }, []);
+  const go = useCallback((next: View, id = "") => {
+    setLocation({ view: next, selection: id });
+    if (isTab(next)) setVisited((v) => (v[next] ? v : { ...v, [next]: true }));
+    try {
+      const hash = `#${next}${id ? `/${id}` : ""}`;
+      if (clarify) {
+        if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+      } else {
+        window.history.replaceState(null, "", next === "outbox" ? window.location.pathname + window.location.search : hash);
+      }
+    } catch { /* sandboxed frame */ }
+  }, [clarify]);
 
   useEffect(() => {
-    const fromHash = () => { const h = window.location.hash.slice(1); if (isTab(h)) { setTab(h); setVisited((v) => ({ ...v, [h]: true })); } };
+    const fromHash = (event?: Event) => {
+      const hash = window.location.hash;
+      const id = hash.slice(1);
+      const reply = clarify ? replyLocation(hash) : null;
+      if (reply) setLocation({ ...reply, fromHistory: !!event });
+      else if (isTab(id)) {
+        setLocation({ view: id, selection: "", fromHistory: !!event });
+        setVisited((v) => ({ ...v, [id]: true }));
+      } else if (clarify) setLocation({ view: "answered", selection: "", fromHistory: !!event });
+    };
     fromHash();
     window.addEventListener("hashchange", fromHash);
-    return () => window.removeEventListener("hashchange", fromHash);
-  }, []);
+    if (clarify) window.addEventListener("popstate", fromHash);
+    return () => {
+      window.removeEventListener("hashchange", fromHash);
+      if (clarify) window.removeEventListener("popstate", fromHash);
+    };
+  }, [clarify]);
 
   useEffect(() => {
     setCanShare(typeof navigator.share === "function");
@@ -197,9 +269,9 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const metaFor = (id: string): ShareMeta => meta[id] ?? { tone: "friendly" };
+  const metaFor = (id: string): ShareMeta => meta[id] ?? { tone: clarify ? "professional" : "friendly" };
   const messageFor = (g: Grill, link: string) =>
-    shareMessage({ recipient: g.recipient, context: metaFor(g.id).context, question: shareQuestion(g), tone: metaFor(g.id).tone }, link);
+    shareMessage({ recipient: g.recipient, context: metaFor(g.id).context, question: shareQuestion(g), tone: metaFor(g.id).tone, clarify }, link);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -221,7 +293,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
       if (f.buddyId || buddy) body.buddy_id = f.buddyId ?? buddy?.id;
       if (f.parent) body.parent_grill_id = f.parent.id; // makes the follow-up part of that grill's thread
       // Asked from pleaseclarify.*: the clarification records the Please Clarify brand. The grill function then puts its answer link on pleaseclarify.com.
-      if (isClarifyHost(window.location.host)) body.brand_variant = "please-clarify";
+      if (clarify) body.brand_variant = "please-clarify";
       const r = await fetch("/api/grill", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` },
@@ -230,7 +302,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
         if (j.error === "buddy_not_found") void buddies.reload();
-        throw new Error(sendError(r.status, j));
+        throw new Error(sendError(r.status, j, clarify));
       }
       const url = safeAnswerUrl(j.answer_page_url);
       const id = typeof j.request_id === "string" ? j.request_id : "";
@@ -255,6 +327,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
         questions,
         parent_grill_id: f.parent?.id ?? null, buddy_id: buddy?.id ?? null,
         asker_user_id: user.id, recipient_user_id: buddy?.linked_user_id ?? null, source: "app",
+        brand_variant: clarify ? "please-clarify" : "grill-them",
       };
       track(row);
       setCard(row);
@@ -336,6 +409,110 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
 
   const cardGrill = card && (grills.find((g) => g.id === card.id) ?? card);
   const liveTitle = live ? "Connected to Supabase Realtime. Answers show up the moment they land." : "Realtime is reconnecting. Checking for answers every few seconds meanwhile.";
+
+  const shareCard = cardGrill && (
+    <ShareCard
+      clarify={clarify}
+      key={cardGrill.id}
+      embedded={clarify && tab === "waiting"}
+
+      grill={cardGrill}
+      link={links[cardGrill.id]}
+      meta={metaFor(cardGrill.id)}
+      canShare={canShare}
+      copied={copied}
+      unsaved={unsaved === cardGrill.id}
+      onCopy={copy}
+      onShare={share}
+      onTone={(tone) => setTone(cardGrill.id, tone)}
+      onFollowUp={() => followUp(cardGrill)}
+      busy={busy}
+      onClose={() => {
+        setCard(null);
+        if (clarify && tab === "waiting") {
+          requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-share-opener="${CSS.escape(cardGrill.id)}"]`)?.focus());
+        } else if (clarify) {
+          requestAnimationFrame(() => questionInput.current?.focus());
+        }
+      }}
+    />
+  );
+  const composer = <>
+    {(!clarify || tab === "outbox") && shareCard}
+    <GrillBuilder
+      clarify={clarify}
+      sb={sb}
+      form={f}
+      setForm={setF}
+      buddies={buddies}
+      busy={busy}
+      err={err}
+      questionRef={questionInput}
+      onSubmit={send}
+      onClearErr={() => setErr("")}
+      onAddBuddy={() => { go("buddies"); setAddBuddySignal((n) => n + 1); }}
+    />
+  </>;
+
+  const inboxPanel = <InboxPanel clarify={clarify} sb={sb} grills={incoming} me={me} loaded={loaded} onAnswered={patch} onRefresh={refresh} />;
+  const buddiesPanel = <BuddiesPanel
+      clarify={clarify}
+    sb={sb} state={buddies} grills={grills} userId={user.id} busy={busy}
+    addSignal={addBuddySignal} onGrill={grillBuddy} onFollowUp={followUp} onOpenInbox={() => go("inbox")}
+  />;
+  const connectPanel = <ConnectPanel clarify={clarify} sb={sb} userEmail={user.email ?? ""} copied={copied} onCopy={copy} />;
+
+  if (clarify) return (
+    <ClarifyWorkspace
+      me={me} view={tab} selection={selection} fromHistory={location.fromHistory} sent={sent}
+      ready={tab === "answered" ? replies.ready : ready}
+      error={tab === "answered" ? replies.error : !!loadErr}
+      replies={replies.history} atReplyLimit={replies.atLimit}
+      selectionRow={replies.selectionRow} selectionLoading={replies.selectionLoading} selectionError={replies.selectionError}
+      onRetrySelection={replies.retrySelection}
+      waitingOnYou={waiting} busy={busy} go={go}
+      onAsk={focusBuilder} onFollowUp={followUp} onRetry={refresh}
+      onSignOut={async () => { await sb.auth.signOut(); window.location.replace("/"); }}
+      notices={(open) => <>
+        {flips.length > 0 && <div className="my-4" role="status">
+          <button type="button" className={clarifyStyle.link} onClick={() => { open("answered", flips[0].id); dismiss(flips[0].id); }}>
+            Open new reply
+          </button>
+          {flips.length > 1 && <button type="button" className={`${clarifyStyle.link} ml-4`} onClick={dismissAll}>Dismiss reply notices</button>}
+        </div>}
+        {toast && <p role="status" className="my-3">{toast}</p>}
+      </>}
+      waitingActions={(row) => {
+        const link = links[row.id];
+        if (!link) return <p>{row.recipient_user_id ? "Sent to their inbox." : "The answer link is available in the browser or agent that created this question."}</p>;
+        if (cardGrill?.id === row.id) return <div className="min-w-0 w-full">{shareCard}</div>;
+        return <>
+          <input readOnly aria-label="Answer link" value={link} className="mb-1 w-full rounded-md border border-current/25 p-2 text-sm" onFocus={(e) => e.target.select()} />
+          <button type="button" className={clarifyStyle.link} onClick={() => copy(`m:${row.id}`, messageFor(row, link))}>{copied === `m:${row.id}` ? "Copied" : "Copy message"}</button>
+          <button type="button" className={clarifyStyle.link} onClick={() => copy(`l:${row.id}`, link)}>{copied === `l:${row.id}` ? "Copied" : "Copy link"}</button>
+          <a href={link} target="_blank" rel="noopener noreferrer" className={`${clarifyStyle.link} inline-flex items-center gap-1`}>Open link<OpenIcon className="h-3 w-3" /></a>
+          <button type="button" className={clarifyStyle.link} data-share-opener={row.id} onClick={() => setCard(row)}>Share card</button>
+        </>;
+      }}
+    >
+      <div hidden={tab !== "outbox"} className={clarifyStyle.panel}>{composer}</div>
+      <div hidden={tab !== "inbox"} className={clarifyStyle.panel}>{inboxPanel}</div>
+      {visited.buddies && <div hidden={tab !== "buddies"} className={clarifyStyle.panel}>{buddiesPanel}</div>}
+      {visited.connect && <div hidden={tab !== "connect"} className={clarifyStyle.panel}>
+        <section className={clarifyStyle.browserAlerts} aria-labelledby="browser-alerts-title">
+          <h2 id="browser-alerts-title">Browser alerts</h2>
+          {alerts === "default" && <button type="button" className={clarifyStyle.link} onClick={enableAlerts}>Enable browser alerts</button>}
+          {alerts === "granted" && <>
+            <p>Browser alerts are on.</p>
+            <button type="button" className={clarifyStyle.link} onClick={() => { primeAudio(); playChime(); }}>Play the answer chime</button>
+          </>}
+          {alerts === "denied" && <p>Browser alerts are blocked by your browser settings.</p>}
+          {alerts === "unsupported" && <p>Browser alerts are unavailable here.</p>}
+        </section>
+        {connectPanel}
+      </div>}
+    </ClarifyWorkspace>
+  );
 
   return (
     <main className="relative min-h-screen">
@@ -430,36 +607,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
         )}
 
         <div role="tabpanel" id="panel-outbox" aria-labelledby="tab-outbox" hidden={tab !== "outbox"}>
-          {cardGrill && (
-            <ShareCard
-              key={cardGrill.id}
-              grill={cardGrill}
-              link={links[cardGrill.id]}
-              meta={metaFor(cardGrill.id)}
-              canShare={canShare}
-              copied={copied}
-              unsaved={unsaved === cardGrill.id}
-              onCopy={copy}
-              onShare={share}
-              onTone={(tone) => setTone(cardGrill.id, tone)}
-              onFollowUp={() => followUp(cardGrill)}
-              busy={busy}
-              onClose={() => setCard(null)}
-            />
-          )}
-
-          <GrillBuilder
-            sb={sb}
-            form={f}
-            setForm={setF}
-            buddies={buddies}
-            busy={busy}
-            err={err}
-            questionRef={questionInput}
-            onSubmit={send}
-            onClearErr={() => setErr("")}
-            onAddBuddy={() => { go("buddies"); setAddBuddySignal((n) => n + 1); }}
-          />
+          {composer}
 
           <h2 className={`${sectionTitle} mb-3 mt-10 flex items-center gap-2`}>
             Sent grills
@@ -486,27 +634,15 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
         </div>
 
         <div role="tabpanel" id="panel-inbox" aria-labelledby="tab-inbox" hidden={tab !== "inbox"}>
-          <InboxPanel sb={sb} grills={incoming} me={me} loaded={loaded} onAnswered={patch} onRefresh={refresh} />
+          {inboxPanel}
         </div>
 
         <div role="tabpanel" id="panel-buddies" aria-labelledby="tab-buddies" hidden={tab !== "buddies"}>
-          {visited.buddies && (
-            <BuddiesPanel
-              sb={sb}
-              state={buddies}
-              grills={grills}
-              userId={user.id}
-              busy={busy}
-              addSignal={addBuddySignal}
-              onGrill={grillBuddy}
-              onFollowUp={followUp}
-              onOpenInbox={() => go("inbox")}
-            />
-          )}
+          {visited.buddies && buddiesPanel}
         </div>
 
         <div role="tabpanel" id="panel-connect" aria-labelledby="tab-connect" hidden={tab !== "connect"}>
-          {visited.connect && <ConnectPanel sb={sb} userEmail={user.email ?? ""} copied={copied} onCopy={copy} />}
+          {visited.connect && connectPanel}
         </div>
       </div>
 

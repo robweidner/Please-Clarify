@@ -27,7 +27,8 @@ export function buddyFor(form: Form, buddies: Buddy[]): Buddy | undefined {
   return slug ? buddies.find((b) => b.slug === slug) : undefined;
 }
 
-function QuestionEditor({ q, index, solo, busy, promptRef, onChange, onRemove }: {
+function QuestionEditor({ clarify, q, index, solo, busy, promptRef, onChange, onRemove }: {
+  clarify?: boolean;
   q: QDraft;
   index: number;
   // true in quick mode: one question, no header field, nothing to remove.
@@ -52,7 +53,7 @@ function QuestionEditor({ q, index, solo, busy, promptRef, onChange, onRemove }:
       ref={promptRef}
       className={input}
       aria-label={solo ? undefined : `Question ${n}`}
-      placeholder={solo ? "What are you in the mood for?" : "Ask one thing, in their words"}
+      placeholder={solo ? (clarify ? "What needs a decision?" : "What are you in the mood for?") : "Ask one thing, in their words"}
       required={solo}
       rows={2}
       value={q.prompt}
@@ -71,7 +72,7 @@ function QuestionEditor({ q, index, solo, busy, promptRef, onChange, onRemove }:
         </label>
         <OptionsBuilder value={q.options} onChange={(options) => onChange({ options })} disabled={busy} />
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <span className="text-xs text-white/45">They can always write their own answer.</span>
+          {!clarify && <span className="text-xs text-white/45">They can always write their own answer.</span>}
           {select}
         </div>
       </div>
@@ -103,6 +104,7 @@ function QuestionEditor({ q, index, solo, busy, promptRef, onChange, onRemove }:
 }
 
 type Props = {
+  clarify?: boolean;
   sb: Sb;
   form: Form;
   setForm: React.Dispatch<React.SetStateAction<Form>>;
@@ -115,7 +117,7 @@ type Props = {
   onAddBuddy: () => void;
 };
 
-export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err, questionRef, onSubmit, onClearErr, onAddBuddy }: Props) {
+export default function GrillBuilder({ clarify, sb, form: f, setForm, buddies, busy, err, questionRef, onSubmit, onClearErr, onAddBuddy }: Props) {
   const [goal, setGoal] = useState("");
   const [size, setSize] = useState<Size>("1");
   const [drafting, setDrafting] = useState(false);
@@ -182,14 +184,41 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
     ? `${first.prompt.trim()}${f.questions.length > 1 ? ` (+${f.questions.length - 1} more)` : ""}`
     : "Your question shows up here.";
 
-  return (
-    <>
+  const questionFields = <>
+          {solo ? (
+            <QuestionEditor clarify={clarify} q={first} index={0} solo busy={busy} promptRef={questionRef} onChange={(next) => setQuestion(first.key, next)} onRemove={() => {}} />
+          ) : (
+            <div>
+              <div className="flex items-baseline justify-between px-1 pb-2 text-xs text-white/50">
+                <span className="font-medium uppercase tracking-wider">Your questions</span>
+                <span className="tabular-nums text-white/35">{f.questions.length}/{MAX_QUESTIONS}</span>
+              </div>
+              <ol className="space-y-3">
+                {f.questions.map((q, i) => (
+                  <QuestionEditor clarify={clarify} key={q.key} q={q} index={i} solo={false} busy={busy} promptRef={i === 0 ? questionRef : undefined} onChange={(next) => setQuestion(q.key, next)} onRemove={() => removeQuestion(q.key)} />
+                ))}
+              </ol>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={addQuestion}
+            disabled={busy || full}
+            className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-white/20 px-3.5 py-2 text-xs font-medium text-white/70 transition hover:border-amber-300/60 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <PlusIcon className="h-3.5 w-3.5" />{full ? `${MAX_QUESTIONS} questions max` : solo ? "Add another question" : "Add question"}
+          </button>
+
+  </>;
+
+  const DraftTools = clarify ? "details" : "div";
+  const presets = (
       <div className="mb-3">
         <p className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-white/50">
-          Quick start <span className="normal-case tracking-normal text-white/35">· one tap fills everything</span>
+          Quick start <span className="normal-case tracking-normal text-white/35">{clarify ? "· choose a starting point" : "· one tap fills everything"}</span>
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {HUB_PRESETS.map((p) => {
+          {(clarify ? [...HUB_PRESETS].sort((a, b) => Number(b.tone === "professional") - Number(a.tone === "professional")) : HUB_PRESETS).map((p) => {
             const on = preset === p.id;
             return (
               <button
@@ -213,23 +242,30 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
           })}
         </div>
       </div>
+  );
 
-      <section aria-label="Build your grill" className="glow-card rounded-3xl border border-white/10 bg-[#141110]/90 p-5 sm:p-6">
+  return (
+    <>
+      {!clarify && presets}
+      <section aria-label={clarify ? "Write a question" : "Build your grill"} className={clarify ? "min-w-0" : "glow-card rounded-3xl border border-white/10 bg-[#141110]/90 p-5 sm:p-6"}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold">Build your grill</h1>
+          {!clarify && <h1 className="text-xl font-semibold">Build your grill</h1>}
           <Segmented
-            label="Grill size"
+            label={clarify ? "Number of questions" : "Grill size"}
             value={solo ? "quick" : "extensive"}
             onChange={setMode}
             disabled={busy}
             options={[
-              { id: "quick", label: "Quick · 1Q", hint: "One question, answered in one tap" },
-              { id: "extensive", label: "Extensive · 2–5Q", hint: "A short stepped card of 2 to 5 questions" },
+              { id: "quick", label: clarify ? "One question" : "Quick · 1Q", hint: clarify ? "Ask one question" : "One question, answered in one tap" },
+              { id: "extensive", label: clarify ? "Multiple questions" : "Extensive · 2–5Q", hint: "A short stepped card of 2 to 5 questions" },
             ]}
           />
         </div>
 
         {/* Outside the <form> on purpose: Enter here drafts questions, it never sends the grill. */}
+        <DraftTools className={clarify ? "mb-2" : "contents"}>
+        {clarify && <summary>Templates and drafting</summary>}
+        {clarify && presets}
         <div className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-3">
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex min-w-0 flex-1 basis-56 items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 transition focus-within:border-amber-300/60">
@@ -237,7 +273,7 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
               <span className="sr-only">Draft with AI: describe what you need to find out</span>
               <input
                 className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-white placeholder-white/35 outline-none"
-                placeholder="e.g. Pick Christmas clothes for my wife"
+                placeholder={clarify ? "Confirm the scope for the next delivery" : "e.g. Pick Christmas clothes for my wife"}
                 value={goal}
                 maxLength={2000}
                 disabled={drafting}
@@ -274,6 +310,8 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
           </div>
         </div>
 
+        </DraftTools>
+
         <form onSubmit={onSubmit} className="mt-5 space-y-4">
           {f.parent && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.07] px-3.5 py-2.5 text-sm">
@@ -284,13 +322,15 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
             </div>
           )}
 
+          {clarify && questionFields}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="block">
                 <span className={label}>Who are you asking?</span>
                 <input
                   className={input}
-                  placeholder="Sam, or tap a buddy below"
+                  placeholder={clarify ? "Name or contact" : "Sam, or tap a buddy below"}
                   value={f.recipient}
                   onChange={(e) => set({ recipient: e.target.value, buddyId: null })}
                   maxLength={200}
@@ -305,7 +345,7 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
                 <input
                   className={`min-w-0 flex-1 bg-transparent py-2.5 text-sm text-white placeholder-white/30 outline-none ${f.rawContext ? "px-3.5" : "px-2"}`}
                   aria-label={f.rawContext ? "Context shown under the question" : "Why you're asking. Finishes the sentence: To help"}
-                  placeholder={f.rawContext ? "One line of background" : "book dinner for Saturday"}
+                  placeholder={f.rawContext ? "One line of background" : clarify ? "confirm the project scope" : "book dinner for Saturday"}
                   value={f.context}
                   onChange={(e) => set({ context: e.target.value, ...(e.target.value ? {} : { rawContext: false }) })}
                   maxLength={3900}
@@ -315,8 +355,8 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 px-1 text-xs" role="group" aria-label="Grilling Buddies">
-            <span className="text-white/50">Grilling Buddies</span>
+          <div className="flex flex-wrap items-center gap-2 px-1 text-xs" role="group" aria-label={clarify ? "Contacts" : "Grilling Buddies"}>
+            <span className="text-white/50">{clarify ? "Contacts" : "Grilling Buddies"}</span>
             {buddies.state === "loading" && <span className="text-white/35">Loading…</span>}
             {buddies.state === "error" && (
               <button type="button" onClick={() => void buddies.reload()} className="rounded-full border border-red-400/30 px-2.5 py-1 text-red-200 transition hover:bg-red-400/10">Couldn&apos;t load. Retry</button>
@@ -346,55 +386,34 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
             })}
             {buddies.state === "ready" && buddies.buddies.length === 0 && <span className="text-white/35">None yet. Add one to send without pasting links.</span>}
             <button type="button" onClick={onAddBuddy} className="inline-flex items-center gap-1 rounded-full border border-dashed border-white/20 px-3 py-1.5 font-medium text-white/65 transition hover:border-amber-300/60 hover:text-white">
-              <PlusIcon className="h-3 w-3" />Add buddy
+              <PlusIcon className="h-3 w-3" />{clarify ? "Add contact" : "Add buddy"}
             </button>
           </div>
           {active && (
             <p className="-mt-1 px-1 text-xs text-white/45">
-              {buddyBadge(active).delivers === "bot" ? `Goes straight to ${active.display_name}'s bot. You also get a link as a backup.`
-                : buddyBadge(active).delivers === "inbox" ? `Lands in ${active.display_name}'s Grill Them Inbox, with an email heads-up. You also get a link.`
+              {clarify ? (active.linked_user_id ? `The question will also appear in ${active.display_name}’s inbox.` : "You can send the private answer link directly.")
+                : buddyBadge(active).delivers === "bot" ? `Goes straight to ${active.display_name}'s bot. You also get a link as a backup.`
+                : buddyBadge(active).delivers === "inbox" ? `Lands in ${active.display_name}'s ${clarify ? "inbox" : "Grill Them Inbox"}, with an email heads-up. You also get a link.`
                 : buddyBadge(active).delivers === "email" ? `${active.display_name} gets an email with the answer link. You also get the link to share.`
                 : `You get a private answer link to send to ${active.display_name}.`}
             </p>
           )}
 
-          {solo ? (
-            <QuestionEditor q={first} index={0} solo busy={busy} promptRef={questionRef} onChange={(next) => setQuestion(first.key, next)} onRemove={() => {}} />
-          ) : (
-            <div>
-              <div className="flex items-baseline justify-between px-1 pb-2 text-xs text-white/50">
-                <span className="font-medium uppercase tracking-wider">Your questions</span>
-                <span className="tabular-nums text-white/35">{f.questions.length}/{MAX_QUESTIONS}</span>
-              </div>
-              <ol className="space-y-3">
-                {f.questions.map((q, i) => (
-                  <QuestionEditor key={q.key} q={q} index={i} solo={false} busy={busy} promptRef={i === 0 ? questionRef : undefined} onChange={(next) => setQuestion(q.key, next)} onRemove={() => removeQuestion(q.key)} />
-                ))}
-              </ol>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={addQuestion}
-            disabled={busy || full}
-            className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-white/20 px-3.5 py-2 text-xs font-medium text-white/70 transition hover:border-amber-300/60 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <PlusIcon className="h-3.5 w-3.5" />{full ? `${MAX_QUESTIONS} questions max` : solo ? "Add another question" : "Add question"}
-          </button>
+          {!clarify && questionFields}
 
           <div className="rounded-2xl border border-white/10 bg-black/25 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="px-1 text-xs font-medium uppercase tracking-wider text-white/50">Message tone</span>
-              <ToneToggle value={f.tone} onChange={(tone) => set({ tone })} />
+              <ToneToggle clarify={clarify} value={f.tone} onChange={(tone) => set({ tone })} />
             </div>
-            <MessageBubble className="mt-3" lead={shareLead({ recipient: f.recipient, context: f.rawContext ? "" : f.context, question: previewQuestion, tone: f.tone })} />
+            <MessageBubble className="mt-3" lead={shareLead({ clarify, recipient: f.recipient, context: f.rawContext ? "" : f.context, question: previewQuestion, tone: f.tone })} />
             <p className="mt-2 px-1 text-xs text-white/35">Live preview of your ready-to-paste message.</p>
           </div>
 
           {err && <p className={errorBox} role="alert">{err}</p>}
           <div className="flex items-center gap-3">
             <button disabled={busy} className="bg-fire rounded-full px-7 py-3 text-sm font-semibold text-white shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-wait disabled:opacity-50">
-              {busy ? "Creating…" : f.parent ? "Send follow-up" : solo ? "Grill them" : `Grill them · ${f.questions.length} questions`}
+              {busy ? "Creating…" : f.parent ? "Send follow-up" : clarify ? "Create answer link" : solo ? "Grill them" : `Grill them · ${f.questions.length} questions`}
             </button>
             {isDirty(f) && !busy && (
               <button type="button" onClick={() => { onClearErr(); stash.current = null; setGoal(""); setDraftErr(""); setForm(blankForm(f.tone)); }} className="rounded-full px-3 py-2 text-sm text-white/45 transition hover:text-white">Clear</button>

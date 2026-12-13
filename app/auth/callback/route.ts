@@ -1,6 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { isClarifyHost } from "@/lib/cloud/brand";
+import { REPLY_RETURN_PARAM } from "@/lib/clarify/reply-return";
 import { SUPABASE_URL, SUPABASE_KEY, SITE } from "@/lib/supabase";
 
 export async function GET(request: Request) {
@@ -17,7 +19,11 @@ export async function GET(request: Request) {
       },
     });
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(`${site}/app`);
+    if (!error) {
+      const app = new URL("/app", site);
+      if (isClarifyHost(app.host)) app.searchParams.set(REPLY_RETURN_PARAM, "1");
+      return NextResponse.redirect(app);
+    }
   }
   return NextResponse.redirect(`${site}/?auth=failed`);
 }

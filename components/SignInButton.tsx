@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { rememberReplyReturn } from "@/lib/clarify/reply-return";
 import { SITE, supabaseBrowser } from "@/lib/supabase";
 
 // "light" is for the Please Clarify paper canvas: one quiet outlined pill in both sizes.
@@ -17,18 +18,25 @@ export default function SignInButton({ variant = "nav", label = "Sign in with Go
 
   if (signedIn) return <a href="/app" className={base}>Open app</a>;
 
-  async function signIn() {
-    // Start sign-in only on an origin that SITE allows. Anywhere else, do nothing.
-    const origin = window.location.origin;
-    if (SITE(origin) !== origin) return;
-    await supabaseBrowser().auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${origin}/auth/callback` },
-    });
-  }
   return (
-    <button type="button" onClick={signIn} className={base}>
+    <button type="button" onClick={() => void signInWithGoogle()} className={base}>
       {label}
     </button>
   );
+}
+
+
+// All starts on this origin replace any previous tab-local return intent.
+export async function signInWithGoogle(replyId: string | null = null) {
+  const origin = window.location.origin;
+  if (SITE(origin) !== origin) return;
+  try { rememberReplyReturn(window.sessionStorage, replyId); } catch { /* Storage may be blocked. */ }
+  try {
+    const { error } = await supabaseBrowser().auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${origin}/auth/callback` },
+    });
+    if (!error) return;
+  } catch { /* Clear the intent when sign-in could not start. */ }
+  try { rememberReplyReturn(window.sessionStorage, null); } catch { /* Storage may be blocked. */ }
 }

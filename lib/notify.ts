@@ -25,10 +25,10 @@ export async function requestAlerts(): Promise<AlertState> {
   }
 }
 
-export function notifyAnswered(body: string, tag: string): void {
+export function notifyAnswered(body: string, tag: string, clarify = false): void {
   try {
     if (alertState() !== "granted") return;
-    const n = new Notification("Grill answered!", { body, tag });
+    const n = new Notification(clarify ? "New reply" : "Grill answered!", { body, tag });
     n.onclick = () => { window.focus(); n.close(); };
   } catch { /* Some mobile browsers only allow notifications from a service worker. The banner still shows. */ }
 }
