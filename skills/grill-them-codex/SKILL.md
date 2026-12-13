@@ -108,12 +108,14 @@ Always send `question` too. It is the first prompt. Older servers read only that
 
 The result has `request_id`, `read_token` and `answer_page_url`.
 
+`answer_page_url` is the answer link. Use it as it is. Do not build the link yourself and do not change its host. The service chooses the domain: on the hosted service, the link of a Please Clarify clarification is on `pleaseclarify.com`, and every other link is on `grillthem.app`. The host of the link can differ from the host of the API.
+
 ## 4. Deliver the link
 
 - If `webhook_source` is `buddy` or `secret`, and `webhook_status` is a 2xx number, the recipient's bot has the question. Tell the user that the delivery succeeded.
 - If not, give `answer_page_url` to the user. Ask them to send it to the recipient, and say who the recipient is.
 
-The link holds a one-time answer token. Give it only to the user or the recipient. Do not put it in commits, logs, issues or files. Keep `read_token` to yourself. It reads the answer.
+The link holds a one-time answer token. Give it only to the user or the recipient. The preview that a chat app shows for the link never names the question, the asker or the answer. A link that is answered, expired or wrong shows a short message and nothing else. Do not put it in commits, logs, issues or files. Keep `read_token` to yourself. It reads the answer.
 
 ## 5. Wait with `get_clarification`
 

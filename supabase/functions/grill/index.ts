@@ -18,13 +18,13 @@ import {
   UUID,
 } from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
+import { answerPageUrl, siteBase } from "../_shared/links.ts";
 // POST /api/grill : create a clarifying question, return a single-use answer token.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-grill-key",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const BASE = (Deno.env.get("BASE_URL") || "https://grillthem.app").replace(/\/+$/, "");
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
@@ -287,9 +287,12 @@ Deno.serve(async (req) => {
   if (!ins.ok) return json({ error: "db_error" }, 500);
   const row = (await ins.json())[0];
 
-  const answer_url = `${BASE}/api/answer`;
-  const status_url = `${BASE}/api/status?id=${row.id}&r=${read_token}`;
-  const answer_page_url = `${BASE}/a/${row.id}?t=${token}`;
+  // The API addresses stay on the web app. The answer link goes to the site of the clarification's brand.
+  const baseUrl = Deno.env.get("BASE_URL");
+  const base = siteBase(baseUrl);
+  const answer_url = `${base}/api/answer`;
+  const status_url = `${base}/api/status?id=${row.id}&r=${read_token}`;
+  const answer_page_url = answerPageUrl(brand_variant, row.id, token, baseUrl);
   const out: Record<string, unknown> = {
     request_id: row.id,
     answer_token: token,

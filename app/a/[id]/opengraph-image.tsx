@@ -1,11 +1,18 @@
 import { ImageResponse } from "next/og";
+import { headers } from "next/headers";
+import { answerPreviewImage } from "@/lib/cloud/answer-preview";
+import { isClarifyHost } from "@/lib/cloud/brand";
 
-// Brand-neutral preview for answer links. Never render the question or asker here.
+// The preview image of an answer link. It reads no record, so it shows the same picture with or without
+// a valid token. Never render the question, the Asker or a Client here.
+// The alt text below is for every host but pleaseclarify.*, where the page sets its own.
 export const alt = "A quick question for you";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function OgImage() {
+export default async function OgImage() {
+  // On a pleaseclarify.* host: the Please Clarify card, in its anonymous form.
+  if (isClarifyHost((await headers()).get("host"))) return answerPreviewImage();
   return new ImageResponse(
     (
       <div

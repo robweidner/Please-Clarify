@@ -33,7 +33,7 @@ Sign in with Google to open the Clarification Hub at https://grillthem.app/app. 
 | Alerts when someone answers: Supabase Realtime in the app, and email | Live |
 | Per-user `gt_live_...` API keys for the MCP server and the API | Live |
 | AI Pre-Grill drafting: AI writes the first draft of your questions | Live |
-| Public answer page `/a/<id>?t=<token>`: no sign-in, brand-neutral | Live |
+| Public answer page `/a/<id>?t=<token>`: no sign-in. The page is neutral until a valid reply names the brand of the clarification. Then it shows the page of that product, on either domain. | Live |
 | MCP server: `ask_for_clarification`, `get_clarification` | Live |
 | Webhook contacts: an account with a key sends a clarification to the webhook of its own contact (for example, a webhook that wakes a Grok bot) | Live |
 | Please Clarify landing page `/clarify` and the brand funnel comparison `/clarify/stats` | Live |
@@ -61,7 +61,8 @@ Anyone ──────▶ /api/status┘
 - **Read tokens** are separate from answer tokens. A recipient's link cannot read the answer. Only the asker (read token or Supabase JWT) can.
 - **A create call cannot name a webhook address.** A destination is the saved webhook of a contact, or a legacy function secret that only an operator account reaches. A contact webhook must be a public https address, and the connection is pinned to the address that passed the check.
 - **The `grill` function limits creation by the hour.** This item describes the code in this repository, with its default numbers. A caller with no credential gets 30 clarifications in one hour. The count is by address for a caller that comes through the web app. Callers that go straight to the functions address share one count. An account gets 120. The function marks a create for mail when the create can send mail, and an account gets 20 of those. A marked create counts also when no mail goes out. The database counts and reserves each create in one transaction, so creates at the same moment cannot pass a number together. A refused create returns 429 with the time to retry. Reading and answering have no limit. For a caller with no credential, the database stores a keyed hash of the address and never the address. A job that runs every ten minutes deletes the rows that are older than one hour. A late or failed job leaves the rows for longer. The same address gives the same hash while the key stays the same. The job does not delete rows from a backup. See `supabase/README.md` for the secrets, the migration that the limits need, and the owner checks.
-- **The answer page leaks nothing:** `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and brand-neutral OpenGraph metadata that never includes the question. All routes send `X-Content-Type-Options: nosniff`.
+- **The answer page leaks nothing:** `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and link preview metadata that never includes the question, the asker, a client or an answer. The preview reads no record, so it is the same with and without a valid token. All routes send `X-Content-Type-Options: nosniff`.
+- **An answer link that cannot be opened shows one screen.** A missing token, a wrong token and a missing record get the same words, the tab title "Answer link" and no icon. A link that is already answered shows no answer and does not name the person who answered.
 - **The page footer tells recipients:** "This is one quick question. It never asks for passwords, codes, or payment."
 - **Dashboard links** are kept in `localStorage` per user (`grill-them:links:<user id>`), so a shared browser does not show one account's links to another.
 
@@ -92,9 +93,11 @@ Tools: `ask_for_clarification` (returns an answer link and a read token) and `ge
 | `POST /api/grill` `{ asker, question, recipient?, context?, options?, source? }` | `{ request_id, answer_token, read_token, answer_url, answer_page_url, status_url, expires_at, webhook_source, webhook_status? }` |
 | `POST /api/grill` `{ source: "try_it", asker: "Rob's AI", question: "demo" }` | A fixed-copy demo grill and its `answer_page_url` |
 | `GET /api/status?count=1` | `{ answered_count }` |
-| `GET /api/status?id=<id>&t=<answer_token>` | Recipient view: question, context and options while pending |
+| `GET /api/status?id=<id>&t=<answer_token>` | Recipient view: question, context and options while pending. `brand_variant` in every state. Never the answer. |
 | `GET /api/status?id=<id>&r=<read_token>` | Asker view: `{ status, answer, answered_by, answered_at }` |
 | `POST /api/answer` (Bearer answer token) `{ request_id, answer, answered_by }` | `{ ok: true }` |
+
+`answer_page_url` is the answer link. On the hosted service, the link of a Please Clarify clarification (`brand_variant: "please-clarify"`) is on `https://pleaseclarify.com`. Every other answer link, and every API address, is on `https://grillthem.app`. A deployment with its own `BASE_URL` keeps every link on that address. A link opens the same page on either domain, so older links keep working. On `pleaseclarify.com` the link preview is the Please Clarify one: "A question for you." It names no person, because the code holds no permission to show a first name in public.
 
 ## Scope notes
 

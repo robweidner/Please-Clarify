@@ -45,6 +45,8 @@
 import {
   CLARIFY_TITLE, clarifySurface, crashy, decodeEntities, hasPricing, header, metaContents, snippet, textOf,
 } from "./clarify-surface.mjs";
+// This file only reads a reply that this script already has. It sends no request.
+import { CLARIFY_ORIGIN, clarifyLinks, clarifyStatus, refusedStatus } from "./answer-link-checks.mjs";
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
   console.error("NOT RUN: 0 checks ran. This is not a pass.");
@@ -139,7 +141,6 @@ async function hit(method, url, { headers, body, redirect } = {}) {
 
 const CLARIFY_URL = (process.env.CLARIFY_URL || "").replace(/\/$/, "");
 const LOCAL_BASE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
-const CLARIFY_ORIGIN = "https://pleaseclarify.com";
 
 // GET a path on the Please Clarify host without following redirects. fetch() drops a Host header,
 // so a local server gets the request through node:http. Returns null when there is no host to test.
@@ -187,6 +188,9 @@ function statusUrl(id, extra = {}) {
   if (extra.r) u.searchParams.set("r", extra.r);
   return u.toString();
 }
+
+// Some checks need the functions of the change that added them. A failure there says so.
+const DEPLOY_HINT = "if the web app is newer than the functions, deploy the grill and status functions";
 
 function tokenFromPage(url) {
   try {
@@ -565,6 +569,9 @@ async function main() {
 
   if (!demo) {
     record("status without a token is unauthorized", "GET /api/status?id=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
+    record("status with no credential holds only the error and the fixed detail", "GET /api/status?id=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
+    record("status with a wrong token holds only the error", "GET /api/status?id=&t= (wrong token)", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
+    record("answered reply names the brand for the answer token", "GET /api/status?id=&t= (after answer)", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
     record("answer token sees the pending demo question", "GET /api/status?id=&t=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
     record("Slackbot answer page stays private and does not burn the token", "GET /a/?t= (Slackbot)", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
     record("answer token submits once", "POST /api/answer", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: try_it create failed");
@@ -581,6 +588,24 @@ async function main() {
         res,
         pass,
         pass ? "401 unauthorized" : snippet(res.text),
+      );
+      // The two refusals of the status function. Neither holds a field of the clarification.
+      const bare = refusedStatus(res, "no-credential");
+      record(
+        "status with no credential holds only the error and the fixed detail",
+        "GET /api/status?id=",
+        res,
+        bare.pass,
+        bare.pass ? bare.detail : `${bare.detail} :: ${snippet(res.text)}`,
+      );
+      const wrong = await hit("GET", statusUrl(demo.id, { t: `wrong-${MARKER}` }));
+      const refused = refusedStatus(wrong, "wrong-token");
+      record(
+        "status with a wrong token holds only the error",
+        "GET /api/status?id=&t= (wrong token)",
+        wrong,
+        refused.pass,
+        refused.pass ? refused.detail : `${refused.detail} :: ${snippet(wrong.text)}`,
       );
     }
 
@@ -613,7 +638,9 @@ async function main() {
       const robots = header(res, "x-robots-tag").toLowerCase();
       const cache = header(res, "cache-control").toLowerCase();
       const headersOk = referrer === "no-referrer" && robots.includes("noindex") && cache.includes("no-store");
-      const privateHtml = title === "A quick question for you" && !(res.text || "").includes("Grill Them") && !(res.text || "").includes(DEMO_QUESTION);
+      // The tab title is neutral until the page has a valid reply. The preview text of this host does not change.
+      const previewTitle = metaContents(res.text || "", "og:title")[0] ?? "";
+      const privateHtml = title === "Answer link" && previewTitle === "A quick question for you" && !(res.text || "").includes("Grill Them") && !(res.text || "").includes(DEMO_QUESTION);
       const after = await hit("GET", statusUrl(demo.id, { t: demo.t }));
       const unburned =
         !after.error && after.status === 200 && after.json?.status === "pending" && after.json?.question === DEMO_QUESTION;
@@ -621,6 +648,7 @@ async function main() {
       const why = [
         `HTTP ${res.status}`,
         `title=${JSON.stringify(title)}`,
+        `og:title=${JSON.stringify(previewTitle)}`,
         `referrer-policy=${referrer || "(missing)"}`,
         `x-robots-tag=${robots || "(missing)"}`,
         `cache-control=${cache || "(missing)"}`,
@@ -665,6 +693,15 @@ async function main() {
         res,
         pass,
         pass ? "200 answered; answer field absent" : snippet(res.text),
+      );
+      // The page needs the brand to keep the product's look on a link that is already answered.
+      const branded = !res.error && res.status === 200 && res.json?.status === "answered" && res.json?.brand_variant === "grill-them";
+      record(
+        "answered reply names the brand for the answer token",
+        "GET /api/status?id=&t= (after answer)",
+        res,
+        branded,
+        branded ? "200 answered; brand_variant=grill-them" : `brand_variant=${JSON.stringify(res.json?.brand_variant)}; ${DEPLOY_HINT} :: ${snippet(res.text)}`,
       );
     }
 
@@ -951,6 +988,53 @@ async function main() {
   }
   await checkMultiRoundTrip("grill questions[]", multiGrill);
 
+  // A Please Clarify clarification: its answer link is on the Please Clarify domain, the API addresses
+  // stay where they are, and the link keeps its brand after the answer.
+  {
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        asker: "[EVAL]",
+        brand_variant: "please-clarify",
+        question: "[EVAL] Which day works?",
+        options: ["Tuesday", "Thursday"],
+        context: `[EVAL] Please Clarify link live eval ${MARKER}. Safe to ignore.`,
+      }),
+    });
+    const body = res.json && typeof res.json === "object" ? res.json : {};
+    const page = typeof body.answer_page_url === "string" ? body.answer_page_url : "";
+    const token = tokenFromPage(page);
+    // Only the hosted Grill Them address has a Please Clarify domain beside it. Any other address keeps its links.
+    const links = clarifyLinks(BASE, body);
+    const created = !res.error && res.status === 201 && typeof body.request_id === "string" && Boolean(token);
+    const pass = created && links.pass;
+    record(
+      "Please Clarify answer link is on the Please Clarify domain",
+      "POST /api/grill brand_variant=please-clarify",
+      res,
+      pass,
+      pass
+        ? `201; page on ${links.pageHost}; API on ${links.apiHosts.join(", ")}`
+        : created
+          ? `page on ${links.pageHost || "(none)"}, expected ${links.expectedPageHost}; API on ${links.apiHosts.map((h) => h || "(none)").join(", ")}, expected ${links.expectedApiHost}; ${DEPLOY_HINT}`
+          : snippet(res.text),
+    );
+    const steps = [
+      ["Please Clarify waiting reply names the brand", "GET /api/status?id=&t=", "pending"],
+      ["Please Clarify answered reply names the brand and holds no answer and no question", "GET /api/status?id=&t= (after answer)", "answered"],
+    ];
+    if (!created) {
+      for (const [name, target] of steps) record(name, target, { status: 0, ms: 0, error: true, text: "" }, false, "skipped: create failed");
+    } else {
+      for (const [name, target, state] of steps) {
+        if (state === "answered") await postAnswer(body.request_id, token, "Thursday");
+        const reply = await hit("GET", statusUrl(body.request_id, { t: token }));
+        const { pass: ok, leaked } = clarifyStatus(reply, state);
+        record(name, target, reply, ok, ok ? `200 ${state}; brand_variant=please-clarify` : `status=${reply.json?.status}; brand_variant=${JSON.stringify(reply.json?.brand_variant)}; fields that must be absent: ${leaked.join(", ") || "(none)"}; ${DEPLOY_HINT} :: ${snippet(reply.text)}`);
+      }
+    }
+  }
+
   let multiMcp = null;
   {
     const questions = multiQuestions();
@@ -1169,6 +1253,35 @@ async function main() {
         res,
         pass,
         pass ? `308 -> ${location}` : `status=${res.status}; location=${location || "(none)"}`,
+      );
+    }
+    {
+      // The page reads no record, so a made-up link with no token is enough: neutral title, Please Clarify preview.
+      const path = "/a/eval-fixture";
+      const res = await hitClarify(path);
+      const html = res.text || "";
+      const title = textOf(html, "title");
+      const previewTitles = [...metaContents(html, "og:title"), ...metaContents(html, "twitter:title")];
+      const images = [...metaContents(html, "og:image"), ...metaContents(html, "twitter:image")];
+      const own = images.length === 2 && images[0].startsWith(`${CLARIFY_ORIGIN}${path}/opengraph-image`) && images[1].startsWith(`${CLARIFY_ORIGIN}${path}/twitter-image`);
+      const pass =
+        !res.error && res.status === 200 && title === "Answer link" && previewTitles.length === 2 && previewTitles.every((t) => t === "A question for you.") &&
+        own && html.includes("This link is unavailable.") && !html.includes("Grill Them") && !crashy(html);
+      record(
+        "Please Clarify domain gives an answer link a neutral page and the Please Clarify preview",
+        `GET ${path} (${label})`,
+        res,
+        pass,
+        pass ? `200; title=${title}; preview=${previewTitles[0]}; images=${images.join(" ")}` : `title=${JSON.stringify(title)}; preview=${JSON.stringify(previewTitles)}; images=${images.join(" ")} :: ${snippet(html)}`,
+      );
+      const image = await hitClarify(`${path}/opengraph-image`);
+      const png = !image.error && image.status === 200 && header(image, "content-type") === "image/png";
+      record(
+        "Please Clarify domain serves the link preview image",
+        `GET ${path}/opengraph-image (${label})`,
+        image,
+        png,
+        png ? "200 image/png" : `status=${image.status}; type=${header(image, "content-type") || "(none)"}`,
       );
     }
     {

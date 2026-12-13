@@ -64,17 +64,20 @@ function Choice({ kind, on, label, description, recommended, quiet, disabled, on
   );
 }
 
-export default function SteppedGrill({ asker, context, questions, sending, error, onSubmit }: {
+export default function SteppedGrill({ asker, context, questions, sending, error, focusFirst = false, onSubmit }: {
   asker: string;
   context?: string | null;
   questions: QuestionSpec[];
   sending: boolean;
   error: string;
+  // Moves focus to the first question when the form appears. Leave it off for a form that is on the
+  // page from the start, so the page does not jump.
+  focusFirst?: boolean;
   onSubmit: (submission: GrillSubmission) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [step, setStep] = useState(0);
-  const [moved, setMoved] = useState(false);
+  const [moved, setMoved] = useState(focusFirst);
   const [name, setName] = useState("");
   const note = useRef<HTMLTextAreaElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
