@@ -40,6 +40,9 @@
  * refused. The script never prints the token.
  */
 
+// This import reads the sample questions from lib/clarify/samples.json. It sends no request.
+import { sampleCards } from "./clarify-samples.mjs";
+
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
   console.error("NOT RUN: 0 checks ran. This is not a pass.");
   console.error("The live eval reads from and writes to the hosted site and Supabase project, so each run needs an opt-in.");
@@ -339,9 +342,10 @@ function clarifySurface(res) {
   if (grillLinks.length !== 1) leaks.push(`footer links to Grill Them: ${grillLinks.length}`);
   const missing = CLARIFY_COPY.filter((line) => !lower.includes(line.toLowerCase()));
   const retired = CLARIFY_RETIRED.filter((word) => [text, h1Label, ...metaText].some((part) => word.test(part))).map(String);
-  // The hero's kitchen counters card and the Architects tab are different samples.
-  const kitchen = lower.split("kitchen counters").length - 1;
-  const warm = missing.length === 0 && retired.length === 0 && kitchen === 1;
+  // Each visitor gets one sample at random, so no single question is on every page. The page must show
+  // the visitor's own sample and then the Client work card, and no sample question twice.
+  const samples = sampleCards(text);
+  const warm = missing.length === 0 && retired.length === 0 && samples.ok;
   const dedicated =
     title === CLARIFY_TITLE &&
     heroName &&
@@ -354,7 +358,7 @@ function clarifySurface(res) {
   const brandHeader = header(res, "x-brand-variant") === "please-clarify";
   const pass =
     !res.error && res.status === 200 && dedicated && warm && !hasPricing(html) && leaks.length === 0 && !crashy(html) && brandHeader;
-  return { pass, title, h1, h1Label, heroName, warm, missing, retired, kitchen, dedicated, brandHeader, leaks };
+  return { pass, title, h1, h1Label, heroName, warm, missing, retired, samples: samples.shown, dedicated, brandHeader, leaks };
 }
 
 function statusUrl(id, extra = {}) {
@@ -1282,7 +1286,7 @@ async function main() {
       surface.pass,
       surface.pass
         ? "200; Please Clarify title, OG, and hero; H1 name matches; visible warm copy; no pricing; Grill Them only in the footer link"
-        : `dedicated=${surface.dedicated}; heroName=${surface.heroName}; warm=${surface.warm}; missing=${surface.missing.length}; retired=${surface.retired.join(",") || "none"}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
+        : `dedicated=${surface.dedicated}; heroName=${surface.heroName}; warm=${surface.warm}; missing=${surface.missing.length}; retired=${surface.retired.join(",") || "none"}; samples=${surface.samples.join(",") || "none"}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
     );
   }
 
@@ -1296,7 +1300,7 @@ async function main() {
       surface.pass,
       surface.pass
         ? "200; x-brand-variant=please-clarify; Please Clarify title, OG, and hero"
-        : `dedicated=${surface.dedicated}; heroName=${surface.heroName}; warm=${surface.warm}; missing=${surface.missing.length}; retired=${surface.retired.join(",") || "none"}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
+        : `dedicated=${surface.dedicated}; heroName=${surface.heroName}; warm=${surface.warm}; missing=${surface.missing.length}; retired=${surface.retired.join(",") || "none"}; samples=${surface.samples.join(",") || "none"}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
     );
   }
 
