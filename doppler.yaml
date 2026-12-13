@@ -1,0 +1,6 @@
+# Doppler CLI setup file. `doppler setup` reads it and selects this project and config.
+# It holds names only. Doppler is optional: see docs/secrets.md.
+# If your Doppler project has a different name, change `project`.
+setup:
+  - project: grill-them
+    config: dev
