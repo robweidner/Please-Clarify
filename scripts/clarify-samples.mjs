@@ -26,3 +26,25 @@ export function sampleCards(text, samples = data.samples) {
   const ok = shown.length === 2 && clientWork === (own === CLIENT_WORK ? CLIENT_WORK_FALLBACK : CLIENT_WORK);
   return { ok, shown };
 }
+
+// The words of one sample card as a visitor reads them: the question, each choice, "Other…" and the line
+// that names the settled choice. The landing page draws every sample card in this form.
+export function cardText(sample) {
+  return `${sample.question} ${sample.options.join(" ")} Other… Settled: ${sample.landingSettled}.`;
+}
+
+// The same card as the label of the card at the top of the landing page says it. A visitor who cannot
+// see the card hears this label.
+export function cardLabel(sample) {
+  return `Sample question from ${sample.from}, ${sample.role}: ${sample.question} Choices: ${sample.options.join(", ")}, Other. Settled: ${sample.landingSettled}.`;
+}
+
+// `text` with each sample card taken out, in the two forms above. Only the exact words of a card go. A
+// card with other words in it stays in the text, so a check of the remaining text still reads those words.
+export function withoutSampleCards(text, samples = data.samples) {
+  let rest = String(text || "");
+  for (const sample of samples) {
+    for (const card of [cardText(sample), cardLabel(sample)]) rest = rest.split(card).join(" ");
+  }
+  return rest;
+}
