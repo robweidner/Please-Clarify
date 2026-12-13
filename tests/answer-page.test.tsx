@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import GrillAnswer from "@/app/a/[id]/GrillAnswer";
-import AnswerPage from "@/app/a/[id]/AnswerPage";
+import { AnswerView } from "@/app/a/[id]/AnswerPage";
 import type { AnswerLink, Info, SendError } from "@/app/a/[id]/useAnswerLink";
 import ClarifyAnswer, { ClientSettled } from "@/components/clarify/ClarifyAnswer";
 import ClarifySample, { SampleSettled } from "@/components/clarify/ClarifySample";
@@ -28,7 +28,7 @@ const several: Info = {
 };
 
 function link(info: Info | null, extra: Partial<AnswerLink> = {}): AnswerLink {
-  return { info, loadErr: false, load: () => {}, state: "idle", sent: "", error: "", submit: async () => false, ...extra };
+  return { info, loadErr: false, unavailable: false, load: () => {}, state: "idle", sent: "", error: "", submit: async () => false, ...extra };
 }
 
 // Every state the answer page can show.
@@ -62,18 +62,21 @@ describe("Grill Them answer page", () => {
     for (const name of Object.keys(saved)) assert.equal(rendered[name], saved[name], name);
   });
 
-  it("is what a Grill Them link opens", () => {
-    const html = renderToStaticMarkup(<AnswerPage id="x" t="y" hostBrand="grill-them" />);
-    assert.equal(html, renderToStaticMarkup(<GrillAnswer link={link(null)} />));
-    assert.doesNotMatch(html, /please-clarify|Please Clarify/);
+  it("is what a valid reply with the Grill Them brand opens, on either domain", () => {
+    for (const [name, state] of Object.entries(STATES)) {
+      if (state.info?.brand_variant !== "grill-them") continue;
+      assert.equal(renderToStaticMarkup(<AnswerView link={state} />), renderToStaticMarkup(<GrillAnswer link={state} />), name);
+    }
+    assert.doesNotMatch(renderToStaticMarkup(<AnswerView link={link(one)} />), /please-clarify|Please Clarify|data-answer-look/);
   });
 });
 
 describe("Please Clarify answer page", () => {
-  it("is what a link opens on a Please Clarify host", () => {
-    const html = renderToStaticMarkup(<AnswerPage id="x" t="y" hostBrand="please-clarify" />);
+  it("is what a valid reply with the Please Clarify brand opens, on either domain", () => {
+    const html = renderToStaticMarkup(<AnswerView link={link(several)} />);
     assert.match(html, /data-brand="please-clarify"/);
-    assert.equal(html, renderToStaticMarkup(<ClarifyAnswer link={link(null)} />));
+    assert.equal(html, renderToStaticMarkup(<ClarifyAnswer link={link(several)} />));
+    assert.doesNotMatch(html, /data-answer-look/);
   });
 
   it("never shows a Grill Them word, mark or color, in any state", () => {

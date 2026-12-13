@@ -1,13 +1,6 @@
 // Words and rules for the Please Clarify answer page. No React here, so the tests can import it directly.
-import type { BrandVariant } from "@/lib/cloud/brand";
+// Which look an answer link shows is in lib/answer-link.ts (knownBrand).
 import { displayName } from "@/lib/supabase";
-
-// Which look a real answer link shows. The brand the Clarification was created under wins when the record
-// gives it. The status API returns it only while a Clarification is waiting, so a settled, closed or broken
-// link falls back to the host the link was opened on.
-export function answerBrand(recordBrand: unknown, hostBrand: BrandVariant): BrandVariant {
-  return recordBrand === "grill-them" || recordBrand === "please-clarify" ? recordBrand : hostBrand;
-}
 
 // The record holds one free-text `asker` field and no role. An agent may ask for a person, as in "Rob's AI";
 // the client sees the person ("Rob"). A bare agent label ("MCP agent", "AI") is no name at all.

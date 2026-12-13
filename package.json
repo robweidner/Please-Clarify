@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts lib/cloud/domains.test.ts lib/cloud/caller-address.test.ts && node --import ./tests/loader.mjs --test tests/clarify.test.ts tests/answer-page.test.tsx tests/hosted-check.test.ts tests/database-test-script.test.ts",
+    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts lib/cloud/domains.test.ts lib/cloud/caller-address.test.ts && node --import ./tests/loader.mjs --test tests/clarify.test.ts tests/answer-page.test.tsx tests/answer-link.test.tsx tests/hosted-check.test.ts tests/database-test-script.test.ts",
     "test:functions": "DENO_NO_PACKAGE_JSON=1 deno test --no-prompt --allow-env --allow-read supabase/functions/tests/",
     "test:database": "scripts/test-create-reservations.sh",
     "check": "npm run typecheck && npm test",

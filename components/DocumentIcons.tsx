@@ -26,7 +26,8 @@ export function useAnswerIcon(brand: BrandVariant | null) {
 export function DocumentIcons({ pageBrand }: { pageBrand: BrandVariant }) {
   const pathname = usePathname();
   const answer = useContext(AnswerIconContext);
-  const brand = /^\/a\/[^/]+\/?$/.test(pathname) ? answer?.brand : pageBrand;
+  // An answer link, or one of its review screens: the icon follows the brand of the reply, never the host.
+  const brand = /^\/a\/(?:review\/)?[^/]+\/?$/.test(pathname) ? answer?.brand : pageBrand;
 
   // An explicit blank favicon prevents the browser from looking up its host-level default.
   if (!brand) {

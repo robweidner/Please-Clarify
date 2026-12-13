@@ -186,6 +186,87 @@ try {
     }
   }
 
+  // Answer links. The server does not read the record, so both hosts start neutral: the neutral title, a
+  // white browser color and no mark of either product. Only the link preview follows the host.
+  const titleOf = (html) => html.match(/<title>([^<]*)<\/title>/)?.[1] ?? null;
+  const ANSWER = "/a/fictional-fixture";
+  const previews = {};
+  for (const host of [GRILL, CLARIFY]) {
+    const origin = `https://${host}`;
+    const pages = {};
+    for (const [name, path] of [["with a token", `${ANSWER}?t=fixture-token`], ["with no token", ANSWER]]) {
+      const res = await get(host, "https", path);
+      const html = res.body.toString();
+      pages[name] = html;
+      const firstScreen = name === "with a token" ? "Opening the link…" : "This link is unavailable.";
+      check(`${host}${ANSWER} ${name} starts neutral`,
+        res.status === 200 && titleOf(html) === "Answer link" && metaOf(html, "name", "theme-color") === "#ffffff"
+        && html.includes('data-answer-look="neutral"') && html.includes(firstScreen) && !html.includes("data-brand=")
+        && metaOf(html, "name", "robots") === "noindex, nofollow",
+        `status ${res.status}, title ${titleOf(html)}, theme ${metaOf(html, "name", "theme-color")}, robots ${metaOf(html, "name", "robots")}`);
+    }
+    const fields = (html) => JSON.stringify(["og:title", "og:description", "og:image", "og:image:alt", "og:image:width", "og:image:height"].map((n) => metaOf(html, "property", n))
+      .concat(["twitter:title", "twitter:description", "twitter:image", "twitter:image:alt", "twitter:card", "description"].map((n) => metaOf(html, "name", n))));
+    check(`${host}${ANSWER} has the same preview with and without a token`, fields(pages["with a token"]) === fields(pages["with no token"]),
+      `${fields(pages["with a token"])} vs ${fields(pages["with no token"])}`);
+
+    const html = pages["with a token"];
+    const clarify = host === CLARIFY;
+    const title = clarify ? "A question for you." : "A quick question for you";
+    const description = clarify ? "One question, a few choices. No app and no account." : "Takes 5 seconds — no sign-in required.";
+    const ogImage = metaOf(html, "property", "og:image") ?? "";
+    const twImage = metaOf(html, "name", "twitter:image") ?? "";
+    check(`${host}${ANSWER} has the ${clarify ? "Please Clarify" : "Grill Them"} preview text`,
+      metaOf(html, "property", "og:title") === title && metaOf(html, "name", "twitter:title") === title
+      && metaOf(html, "property", "og:description") === description && metaOf(html, "name", "twitter:description") === description
+      && metaOf(html, "property", "og:image:alt") === title && metaOf(html, "name", "twitter:image:alt") === title
+      && metaOf(html, "property", "og:image:width") === "1200" && metaOf(html, "property", "og:image:height") === "630"
+      && metaOf(html, "name", "twitter:card") === "summary_large_image",
+      fields(html));
+    check(`${host}${ANSWER} names its own preview images`,
+      ogImage.startsWith(`${origin}${ANSWER}/opengraph-image`) && twImage.startsWith(`${origin}${ANSWER}/twitter-image`), `og:image ${ogImage}, twitter:image ${twImage}`);
+    if (!ogImage.startsWith(origin) || !twImage.startsWith(origin)) continue;
+    const og = await get(host, "https", ogImage.slice(origin.length).replace(/&amp;/g, "&"));
+    const tw = await get(host, "https", twImage.slice(origin.length).replace(/&amp;/g, "&"));
+    checkPng(`${host}${ANSWER}/opengraph-image`, og);
+    checkPng(`${host}${ANSWER}/twitter-image`, tw);
+    check(`${host}${ANSWER}/twitter-image matches /opengraph-image`, og.body.equals(tw.body), `${sha(og.body)} vs ${sha(tw.body)}`);
+    // The picture reads no record: another id, a token in the address and plain http give the same bytes.
+    for (const [why, proto, path] of [["another link", "https", "/a/another-fixture/opengraph-image"], ["a token in the address", "https", `${ANSWER}/opengraph-image?t=fixture-token`], ["plain http", "http", `${ANSWER}/opengraph-image`]]) {
+      const other = await get(host, proto, path);
+      check(`${host} preview image is the same for ${why}`, other.status === 200 && other.body.equals(og.body), `status ${other.status}, sha ${sha(other.body)} vs ${sha(og.body)}`);
+    }
+    previews[host] = og.body;
+  }
+  check("the Please Clarify link preview is not the Grill Them one", Boolean(previews[GRILL] && previews[CLARIFY]) && !previews[GRILL].equals(previews[CLARIFY]), "same bytes or a missing image");
+
+  // Review screens (off on the production deployment, on here): each one is neutral on both hosts until a
+  // brand is asked for, and the review image is the picture that a Please Clarify link shows.
+  for (const host of [GRILL, CLARIFY]) {
+    for (const state of ["loading", "unavailable", "read-failure", "question", "questions", "sent", "answered", "expired"]) {
+      const res = await get(host, "https", `/a/review/${state}`);
+      const html = res.body.toString();
+      const icons = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"[^>]*>/g)].map(([, href]) => href);
+      check(`${host}/a/review/${state} is neutral`, res.status === 200 && titleOf(html) === "Answer link" && html.includes('data-answer-look="neutral"')
+        && !html.includes("data-brand=") && icons.length === 1 && icons[0].startsWith("data:image/svg+xml,"),
+        `status ${res.status}, title ${titleOf(html)}, icons ${icons.join(", ")}`);
+    }
+    const branded = (await get(host, "https", "/a/review/question?brand=please-clarify")).body.toString();
+    check(`${host}/a/review/question?brand=please-clarify shows the Please Clarify page`, branded.includes('data-brand="please-clarify"') && !branded.includes('data-answer-look="neutral"'), "not the Please Clarify page");
+    const unknown = (await get(host, "https", "/a/review/question?brand=something-else")).body.toString();
+    check(`${host}/a/review/question?brand=something-else stays neutral`, unknown.includes('data-answer-look="neutral"') && !unknown.includes("data-brand="), "not neutral");
+    const missing = await get(host, "https", "/a/review/nothing");
+    check(`${host}/a/review/nothing is not found`, missing.status === 404, `status ${missing.status}`);
+    const image = await get(host, "https", "/a/review/link-preview");
+    checkPng(`${host}/a/review/link-preview`, image);
+    check(`${host}/a/review/link-preview is the Please Clarify link preview`, Boolean(previews[CLARIFY]) && image.body.equals(previews[CLARIFY]), `sha ${sha(image.body)}`);
+    const named = await get(host, "https", "/a/review/link-preview?name=Maya");
+    checkPng(`${host}/a/review/link-preview?name=Maya`, named);
+    check(`${host}/a/review/link-preview?name=Maya is the named form`, named.status === 200 && !named.body.equals(image.body), "same bytes as the anonymous form");
+    const refused = await get(host, "https", "/a/review/link-preview?name=maya%40example.com");
+    check(`${host}/a/review/link-preview refuses a name that is not a first name`, refused.status === 200 && refused.body.equals(image.body), `sha ${sha(refused.body)}`);
+  }
+
   // The image bytes do not depend on the forwarded protocol.
   check("Please Clarify card is the same over http and https", cards["clarify-http"] === cards["clarify-https"], JSON.stringify(cards));
   check("Grill Them card is the same over http and https", cards["grill-http"] === cards["grill-https"], JSON.stringify(cards));

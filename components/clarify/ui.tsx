@@ -15,6 +15,58 @@ export const textButton = `min-h-11 w-full rounded-full text-[15px] font-medium 
 export const fieldClass = `mt-1.5 w-full rounded-[14px] border border-[#8F8572] bg-paper px-3.5 text-base text-ink placeholder:text-[#6B6257] disabled:opacity-60 ${focusRing}`;
 export const labelClass = "text-sm leading-5 text-walnut";
 
+// The colors and shapes of the question card. Its behavior and its words are the same in every look.
+// Please Clarify uses CLARIFY_LOOK. An answer link with no known brand uses a plain look
+// (components/neutral/NeutralAnswer.tsx), so it shows no color or typeface of either product.
+export type FormLook = {
+  focus: string;
+  // The box around the card, with its padding.
+  card: string;
+  // The color of secondary lines.
+  quiet: string;
+  // The question itself.
+  heading: string;
+  // The progress bar of several questions: the current one, the ones before it and the ones after it.
+  step: { on: string; done: string; todo: string };
+  option: {
+    shape: string; on: string; off: string; other: string;
+    ringOn: string; ringOff: string; badge: string; descriptionOn: string;
+  };
+  // A text button, and its hover color.
+  link: string;
+  linkHover: string;
+  label: string;
+  field: string;
+  back: string;
+  primary: { base: string; on: string; off: string };
+  error: string;
+};
+
+export const CLARIFY_LOOK: FormLook = {
+  focus: focusRing,
+  card: `${cardClass} p-6`,
+  quiet: "text-walnut",
+  heading: "font-display text-[27px] font-normal leading-8 tracking-[-0.2px]",
+  step: { on: "bg-sage", done: "bg-[#9FB5AC]", todo: "bg-hairline" },
+  option: {
+    shape: "rounded-2xl",
+    on: "border-sage bg-sage text-card",
+    off: "border-hairline bg-card text-ink hover:border-[#B8AB92]",
+    other: "border-dashed border-[#B8AB92] bg-card text-walnut hover:border-sage",
+    ringOn: "border-[rgba(255,253,248,0.75)]",
+    ringOff: "border-[#8F8572]",
+    badge: "rounded-full bg-[#F3E7D3] px-2 py-px text-xs font-medium leading-[18px] text-ochre-deep",
+    descriptionOn: "text-[#DCE6E1]",
+  },
+  link: "text-sage",
+  linkHover: "hover:text-[#1F4539]",
+  label: labelClass,
+  field: fieldClass,
+  back: "h-14 rounded-full border border-[#D6CAB3] bg-card px-6 text-base font-medium text-ink transition hover:border-[#8F8572]",
+  primary: { base: primaryBase, on: primaryOn, off: "cursor-not-allowed bg-[#EDE6D8] text-[#6B6257]" },
+  error: "mt-4 rounded-[14px] border border-[#E0B7A8] bg-[#FBEEE8] px-4 py-3 text-sm leading-5 text-[#7A2A16]",
+};
+
 export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main data-brand="please-clarify" className="min-h-screen bg-paper font-sans text-ink selection:bg-sage/20">
@@ -95,9 +147,9 @@ export function QuietMessage({ title, body, action }: { title: string; body: str
   );
 }
 
-export function SendError({ children }: { children: React.ReactNode }) {
+export function SendError({ children, className = CLARIFY_LOOK.error }: { children: React.ReactNode; className?: string }) {
   return (
-    <p role="alert" className="mt-4 rounded-[14px] border border-[#E0B7A8] bg-[#FBEEE8] px-4 py-3 text-sm leading-5 text-[#7A2A16]">
+    <p role="alert" className={className}>
       {children}
     </p>
   );

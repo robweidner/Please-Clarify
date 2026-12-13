@@ -35,6 +35,15 @@ body:has([data-brand="please-clarify"]) {
   color: #1f1b16;
 }
 
+/* An answer link with no known brand is white, in the type of the device. Neither product shows. */
+body:has([data-answer-look="neutral"]) {
+  background: #ffffff;
+  color: #202327;
+}
+.answer-neutral {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
 /* Soft morning light behind the Please Clarify hero. */
 .sunlit {
   background:

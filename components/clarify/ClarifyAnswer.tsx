@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { normalizeQuestions } from "@/lib/core/types";
 import { hasYourAnswer, senderLine, senderName, thankYou } from "@/lib/clarify/answer";
 import type { AnswerLink } from "@/app/a/[id]/useAnswerLink";
@@ -9,7 +9,6 @@ import { AnswerBox, QuietMessage, SettledHeading, Shell, Skeleton, cardClass, fo
 // What a client sees when they open a Please Clarify answer link. It ends at Settled: no sign-in, no
 // call to action. It promises no email or note, because nothing confirms the client gets one.
 
-const TITLE = "A question for you";
 const COULD_NOT_SEND = "We could not send your answer. It is still here. Please try again.";
 
 export function ClientSettled({ asker, submission }: { asker: string; submission: ClarifySubmission }) {
@@ -22,14 +21,13 @@ export function ClientSettled({ asker, submission }: { asker: string; submission
   );
 }
 
-export default function ClarifyAnswer({ link }: { link: AnswerLink }) {
+// `focus` is true after the client pressed "Try again": the question that then opens takes the focus.
+// The tab title of this page is BRAND_TITLE in lib/answer-link.ts. The answer page sets it.
+export default function ClarifyAnswer({ link, focus = false }: { link: AnswerLink; focus?: boolean }) {
   const { info, loadErr, load, state, error } = link;
   const [submission, setSubmission] = useState<ClarifySubmission | null>(null);
   const asker = senderName(info?.asker);
   const questions = useMemo(() => (info ? normalizeQuestions(info) : []), [info]);
-
-  // On a grillthem.app link the server title is the neutral Grill Them one. Use this brand's words instead.
-  useEffect(() => { document.title = TITLE; }, []);
 
   async function submit(next: ClarifySubmission) {
     setSubmission(next);
@@ -62,6 +60,7 @@ export default function ClarifyAnswer({ link }: { link: AnswerLink }) {
         context={info.context}
         questions={questions}
         withNote
+        focusFirst={focus}
         sending={state === "sending"}
         error={error ? COULD_NOT_SEND : ""}
         onSubmit={submit}

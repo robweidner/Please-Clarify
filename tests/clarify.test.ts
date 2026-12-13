@@ -1,7 +1,7 @@
 // Run: npm test
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { answerBrand, hasYourAnswer, senderLine, senderName, thankYou } from "@/lib/clarify/answer";
+import { hasYourAnswer, senderLine, senderName, thankYou } from "@/lib/clarify/answer";
 import {
   SAMPLES, SAMPLE_COOKIE, SAMPLE_PARAM, assignSample, clientWorkSampleId, nextSampleId, readSampleCookie, sampleById,
   sampleCookie, sampleForPage, sampleMeta,
@@ -13,19 +13,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ClarifyLanding, { landingSamples } from "@/components/ClarifyLanding";
 import raw from "@/lib/clarify/samples.json";
 import { isTracked } from "@/components/FunnelReadout";
-
-describe("brand of a real answer link", () => {
-  it("uses the brand the Clarification was created under", () => {
-    assert.equal(answerBrand("please-clarify", "grill-them"), "please-clarify");
-    assert.equal(answerBrand("grill-them", "please-clarify"), "grill-them");
-  });
-  it("falls back to the host when the record gives no brand", () => {
-    assert.equal(answerBrand(undefined, "please-clarify"), "please-clarify");
-    assert.equal(answerBrand(undefined, "grill-them"), "grill-them");
-    assert.equal(answerBrand("something-else", "grill-them"), "grill-them");
-    assert.equal(answerBrand(null, "please-clarify"), "please-clarify");
-  });
-});
 
 describe("sender line", () => {
   it("names the sender and their role when the data has both", () => {

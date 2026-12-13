@@ -1,0 +1,321 @@
+// Run: npm test. The answer page while its brand is not known, the rule that picks a look, and the link
+// preview of a Please Clarify answer link. Pages render to HTML with React's server renderer (no browser,
+// no network).
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import AnswerPage, { AnswerView, linkBrand } from "@/app/a/[id]/AnswerPage";
+import GrillAnswer from "@/app/a/[id]/GrillAnswer";
+import type { AnswerLink } from "@/app/a/[id]/useAnswerLink";
+import { REVIEW_STATES, reviewInfo, reviewOpen, reviewState } from "@/app/a/review/states";
+import ClarifyAnswer from "@/components/clarify/ClarifyAnswer";
+import { BRAND_TITLE, NEUTRAL_THEME, NEUTRAL_TITLE, hasCredentials, knownBrand, readReply, type Info } from "@/lib/answer-link";
+import { PREVIEW_SIZE, previewFirstName, previewLines, previewMetadata, previewTitle } from "@/lib/clarify/preview";
+import { PreviewCard } from "@/lib/clarify/preview-card";
+
+function link(info: Info | null, extra: Partial<AnswerLink> = {}): AnswerLink {
+  return { info, loadErr: false, unavailable: false, load: () => {}, state: "idle", sent: "", error: "", submit: async () => false, ...extra };
+}
+const html = (state: AnswerLink, focus = false) => renderToStaticMarkup(<AnswerView link={state} focus={focus} />);
+// The words a person reads, without the markup.
+const words = (markup: string) => markup.replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+// A waiting Clarification whose reply names no brand. Every private field has a value the tests can look for.
+const waiting: Info = {
+  request_id: "id-1", status: "pending", asker: "Maya Okafor", context: "For the Hartwell kitchen.",
+  questions: [{ id: "day", header: "Day", prompt: "Which day works for our first call?", allowOther: true, options: [{ label: "Tuesday" }, { label: "Thursday" }] }],
+};
+const PRIVATE = [/Maya/, /Okafor/, /Hartwell/, /Which day/, /Tuesday/, /Thursday/, /id-1/];
+// Names, marks and words of either product, and the things a neutral screen never has.
+const BRANDED = [/grill/i, /clarify/i, /data-brand/, /buddy/i, /amber/, /sage/, /paper/, /font-display/, /sign in/i, /account/i, /<a /, /<img/, /<footer/];
+
+const NEUTRAL: Record<string, AnswerLink> = {
+  loading: link(null),
+  unavailable: link(null, { unavailable: true }),
+  failed: link(null, { loadErr: true }),
+  question: link(waiting),
+  sent: link(waiting, { state: "done", sent: "Thursday" }),
+  answered: link({ request_id: "id-1", status: "answered", asker: "Maya Okafor" }),
+  expired: link({ request_id: "id-1", status: "expired" }),
+};
+
+describe("brand of an answer link", () => {
+  it("is the brand that a valid reply names", () => {
+    assert.equal(knownBrand("please-clarify"), "please-clarify");
+    assert.equal(knownBrand("grill-them"), "grill-them");
+  });
+
+  it("is nothing for a missing, empty or unknown value", () => {
+    for (const value of [undefined, null, "", " ", "something-else", "Please-Clarify", "please-clarify ", "pleaseclarify.com", 1, true, {}, ["please-clarify"]])
+      assert.equal(knownBrand(value), null, JSON.stringify(value));
+  });
+
+  it("is nothing for a link that cannot be opened and for a failed read, whatever else the state holds", () => {
+    const branded: Info = { ...waiting, brand_variant: "please-clarify" };
+    assert.equal(linkBrand(link(branded)), "please-clarify");
+    assert.equal(linkBrand(link(branded, { unavailable: true })), null);
+    assert.equal(linkBrand(link(branded, { loadErr: true })), null);
+    assert.equal(linkBrand(link(null)), null);
+  });
+
+  it("wins over the domain: the page takes no host, only the reply", () => {
+    const clarify = html(link({ ...waiting, brand_variant: "please-clarify" }));
+    assert.equal(clarify, renderToStaticMarkup(<ClarifyAnswer link={link({ ...waiting, brand_variant: "please-clarify" })} />));
+    assert.match(clarify, /data-brand="please-clarify"/);
+    const grill = html(link({ ...waiting, brand_variant: "grill-them" }));
+    assert.equal(grill, renderToStaticMarkup(<GrillAnswer link={link({ ...waiting, brand_variant: "grill-them" })} />));
+    for (const state of ["answered", "expired"] as const) {
+      assert.match(html(link({ status: state, brand_variant: "please-clarify" })), /data-brand="please-clarify"/, state);
+      assert.doesNotMatch(html(link({ status: state, brand_variant: "grill-them" })), /data-answer-look|data-brand="please-clarify"/, state);
+    }
+  });
+
+  it("stays neutral when a valid reply names no brand the page knows", () => {
+    for (const brand of [undefined, "", "something-else", "Please-Clarify"]) {
+      for (const status of ["pending", "answered", "expired"]) {
+        const markup = html(link({ ...waiting, status, brand_variant: brand }));
+        assert.match(markup, /data-answer-look="neutral"/, `${status} ${brand}`);
+        assert.doesNotMatch(markup, /data-brand/, `${status} ${brand}`);
+      }
+    }
+  });
+
+  it("has a neutral title and color, and one title for each product", () => {
+    assert.equal(NEUTRAL_TITLE, "Answer link");
+    assert.equal(NEUTRAL_THEME, "#ffffff");
+    assert.deepEqual(BRAND_TITLE, { "grill-them": "A quick question for you", "please-clarify": "A question for you" });
+  });
+});
+
+describe("reading an answer link", () => {
+  it("needs an id and a token before it asks the server", () => {
+    assert.equal(hasCredentials("id", "token"), true);
+    for (const [id, t] of [["", "token"], ["id", ""], ["", ""], ["  ", "token"], ["id", "  "]]) assert.equal(hasCredentials(id, t), false);
+  });
+
+  it("is ready for a waiting, an answered and an expired Clarification", () => {
+    for (const status of ["pending", "answered", "expired"]) {
+      const body = { request_id: "id-1", status, brand_variant: "please-clarify" };
+      assert.deepEqual(readReply(200, body), { kind: "ready", info: body }, status);
+    }
+  });
+
+  it("gives one result for every reason a link cannot be opened", () => {
+    const unavailable = { kind: "unavailable" };
+    assert.deepEqual(readReply(401, { error: "unauthorized" }), unavailable);
+    assert.deepEqual(readReply(404, { error: "not_found" }), unavailable);
+    assert.deepEqual(readReply(400, { error: "id required" }), unavailable);
+    assert.deepEqual(readReply(403, null), unavailable);
+    assert.deepEqual(readReply(410, { error: "gone" }), unavailable);
+    // A good status with a state the page does not know.
+    assert.deepEqual(readReply(200, { status: "invalid" }), unavailable);
+    assert.deepEqual(readReply(200, { error: "unauthorized" }), unavailable);
+    // Row data in a refused reply never reaches the page.
+    assert.deepEqual(readReply(401, { error: "unauthorized", status: "pending", asker: "Maya", brand_variant: "please-clarify" }), unavailable);
+  });
+
+  it("calls a read that did not work a failure, so the page offers to try again", () => {
+    const failed = { kind: "failed" };
+    for (const status of [500, 502, 503, 504, 408, 425, 429]) assert.deepEqual(readReply(status, { error: "x" }), failed, String(status));
+    for (const body of [null, undefined, "<html>", 7, []]) assert.deepEqual(readReply(200, body), failed, JSON.stringify(body));
+  });
+});
+
+describe("neutral answer page", () => {
+  it("is the first paint of every link, before any reply", () => {
+    const first = renderToStaticMarkup(<AnswerPage id="any-id" t="any-token" />);
+    assert.equal(first, html(NEUTRAL.loading));
+    assert.match(first, /data-answer-look="neutral"/);
+    assert.match(first, /data-screen="loading"/);
+    assert.equal(words(first), "Opening the link…");
+    assert.doesNotMatch(first, /any-id|any-token/);
+  });
+
+  it("shows one unavailable screen for a missing token, a missing id, a wrong token and a missing record", () => {
+    const screen = html(NEUTRAL.unavailable);
+    assert.equal(words(screen), "This link is unavailable. Ask the person who sent it for a new link.");
+    assert.match(screen, /data-screen="unavailable"/);
+    assert.match(screen, /<h1[^>]*>This link is unavailable\.<\/h1>/);
+    // No token and no id: the page does not ask the server.
+    assert.equal(renderToStaticMarkup(<AnswerPage id="any-id" t="" />), screen);
+    assert.equal(renderToStaticMarkup(<AnswerPage id="" t="any-token" />), screen);
+    assert.equal(renderToStaticMarkup(<AnswerPage id="" t="" />), screen);
+    // A wrong token (401) and a missing record (404) are the same read, so they are the same screen.
+    assert.deepEqual(readReply(401, { error: "unauthorized" }), readReply(404, { error: "not_found" }));
+    // The screen holds nothing of a record, even when the state still has one.
+    const stale = html(link({ ...waiting, brand_variant: "please-clarify" }, { unavailable: true, sent: "Thursday" }));
+    assert.equal(stale, screen);
+    for (const pattern of PRIVATE) assert.doesNotMatch(screen, pattern);
+    // A waiting reply with nothing to ask is unavailable too.
+    assert.equal(html(link({ status: "pending", asker: "Maya Okafor" })), screen);
+  });
+
+  it("offers to try again after a failed read", () => {
+    const screen = html(NEUTRAL.failed);
+    assert.equal(words(screen), "We couldn’t open the link. Check your connection and try again. Try again");
+    assert.match(screen, /data-screen="failed"/);
+    assert.match(screen, /<button type="button"[^>]*min-h-12[^>]*>Try again<\/button>/);
+    for (const pattern of PRIVATE) assert.doesNotMatch(html(link(waiting, { loadErr: true })), pattern);
+  });
+
+  it("lets a person answer a waiting question in full, with neutral styling", () => {
+    const screen = html(NEUTRAL.question);
+    assert.match(screen, /data-answer-look="neutral"/);
+    assert.match(screen, />From Maya Okafor</);
+    assert.match(screen, />For the Hartwell kitchen\.</);
+    assert.match(screen, /Which day works for our first call\?/);
+    assert.match(screen, /aria-pressed="false"[^>]*>.*Tuesday/);
+    assert.match(screen, /aria-pressed="false"[^>]*>.*Thursday/);
+    assert.match(screen, /Other…/);
+    assert.match(screen, /<label for="note-0"[^>]*>Add a note \(optional\)<\/label>/);
+    assert.match(screen, /<label for="answer-name"[^>]*>Your name \(optional\)<\/label>/);
+    assert.match(screen, /<button type="button" disabled=""[^>]*>Send answer<\/button>/);
+    // The form is outside the live region, so a tap does not read the whole form again.
+    assert.match(screen, /<div aria-live="polite" aria-atomic="true" data-screen="question"><\/div>/);
+    const sending = html(link(waiting, { state: "sending" }));
+    assert.match(sending, /Which day works for our first call\?/);
+    const failed = html(link(waiting, { error: "network" }));
+    assert.match(failed, /role="alert"[^>]*>We could not send your answer\. It is still here\. Please try again\./);
+    assert.match(failed, /Which day works for our first call\?/);
+  });
+
+  it("shows several questions one at a time", () => {
+    const two: Info = { ...waiting, questions: [...waiting.questions!, { id: "length", header: "Length", prompt: "How long should the call be?", allowOther: false, options: [{ label: "15 minutes" }] }] };
+    const screen = html(link(two));
+    assert.match(screen, />2 questions from Maya Okafor</);
+    assert.match(screen, /Question 1 of 2/);
+    assert.doesNotMatch(screen, /How long should the call be/);
+    assert.match(screen, />Next</);
+  });
+
+  it("confirms an answer that was just sent, to the person who sent it", () => {
+    const screen = html(NEUTRAL.sent);
+    assert.match(screen, /data-screen="sent"/);
+    assert.equal(words(screen), "Settled. Your answer was sent. You can close this page. Thursday");
+    assert.doesNotMatch(screen, /Maya|Okafor|Hartwell/);
+    assert.doesNotMatch(screen, /<button|<input|<textarea/);
+  });
+
+  it("replays no answer and no name on a reopened answered link", () => {
+    const again = link({ request_id: "id-1", status: "answered", asker: "Maya Okafor", question: "Which day works for our first call?", options: ["Tuesday", "Thursday"], context: "For the Hartwell kitchen." }, { sent: "Thursday" });
+    const screen = html(again);
+    assert.match(screen, /data-screen="answered"/);
+    assert.equal(words(screen), "This question has already been answered. You can close this page.");
+    for (const pattern of PRIVATE) assert.doesNotMatch(screen, pattern);
+    assert.equal(screen, html(NEUTRAL.answered));
+  });
+
+  it("says that an expired link has expired", () => {
+    const screen = html(link({ request_id: "id-1", status: "expired", asker: "Maya Okafor", question: "Which day works for our first call?" }));
+    assert.match(screen, /data-screen="expired"/);
+    assert.equal(words(screen), "This link has expired. If you still need to answer, ask the sender for a new link.");
+    for (const pattern of PRIVATE) assert.doesNotMatch(screen, pattern);
+    assert.equal(screen, html(NEUTRAL.expired));
+  });
+
+  it("never shows a name, mark, color or link of either product", () => {
+    for (const [name, state] of Object.entries(NEUTRAL)) {
+      const screen = html(state);
+      assert.match(screen, /^<main data-answer-look="neutral" class="answer-neutral [^"]*bg-white text-\[#202327\]/, name);
+      for (const pattern of BRANDED) assert.doesNotMatch(screen, pattern, `${name}: ${pattern}`);
+      // One heading on each screen, and one polite live region for the messages.
+      assert.equal(screen.match(/<h1/g)?.length, 1, name);
+      assert.equal(screen.match(/aria-live="polite"/g)?.length, 1, name);
+    }
+  });
+
+  it("pairs every symbol with words and hides it from a screen reader", () => {
+    for (const name of ["unavailable", "failed", "sent", "answered", "expired"]) {
+      const screen = html(NEUTRAL[name]);
+      assert.match(screen, /<svg aria-hidden="true" width="38" height="38"/, name);
+      assert.ok(words(screen).length > 0, name);
+    }
+  });
+});
+
+describe("review screens", () => {
+  it("cover every screen and name no brand unless one is asked for", () => {
+    assert.deepEqual([...REVIEW_STATES], ["loading", "unavailable", "read-failure", "question", "questions", "sent", "answered", "expired"]);
+    for (const state of REVIEW_STATES) {
+      assert.equal(reviewState(state), state);
+      assert.equal(reviewInfo(state)?.brand_variant, undefined, state);
+      const review = link(reviewInfo(state), { loadErr: state === "read-failure", unavailable: state === "unavailable", state: state === "sent" ? "done" : "idle", sent: state === "sent" ? "Thursday" : "" });
+      assert.match(html(review), /data-answer-look="neutral"/, state);
+    }
+    assert.equal(reviewState("nothing"), null);
+    assert.equal(reviewInfo("question", "please-clarify")?.brand_variant, "please-clarify");
+    assert.equal(reviewInfo("loading", "please-clarify"), null);
+  });
+
+  it("are off on the production deployment", () => {
+    assert.equal(reviewOpen({ VERCEL_ENV: "production" }), false);
+    assert.equal(reviewOpen({ VERCEL_ENV: "preview" }), true);
+    assert.equal(reviewOpen({}), true);
+  });
+});
+
+describe("link preview of a Please Clarify answer link", () => {
+  it("says who asks only with a usable first name", () => {
+    assert.equal(previewTitle("Maya"), "Maya has a question for you.");
+    assert.deepEqual(previewLines("Maya"), ["Maya has a", "question for you."]);
+  });
+
+  it("is anonymous without one", () => {
+    for (const name of [undefined, null, ""]) {
+      assert.equal(previewTitle(name), "A question for you.");
+      assert.deepEqual(previewLines(name), ["A question for you."]);
+    }
+  });
+
+  it("takes a first name only with the permission of the asker", () => {
+    for (const asker of ["Maya", "Maya Okafor", "Rob's AI", "maya@example.com"]) {
+      assert.equal(previewFirstName(asker, false), null, asker);
+      // Only the value true is a permission.
+      for (const loose of [undefined, null, 1, "true", "yes", {}]) assert.equal(previewFirstName(asker, loose as unknown as boolean), null, asker);
+    }
+  });
+
+  it("takes only the first name, and only when the text is clearly a name", () => {
+    assert.equal(previewFirstName("Maya", true), "Maya");
+    assert.equal(previewFirstName("  Maya   Okafor ", true), "Maya");
+    assert.equal(previewFirstName("Anne-Marie Smith", true), "Anne-Marie");
+    assert.equal(previewFirstName("Zoë Brontë", true), "Zoë");
+    assert.equal(previewFirstName("D’Arcy Wren", true), "D’Arcy");
+    // An agent that asks for a person: the person.
+    assert.equal(previewFirstName("Rob's AI", true), "Rob");
+    for (const asker of [
+      "", "   ", null, undefined, "M", "maya@example.com", "Maya <maya@example.com>", "https://example.com/maya", "example.com/maya",
+      "Maya2", "007", "AI", "MCP agent", "an assistant", "Dr. Okafor", "Maya, Hartwell kitchen", "<b>Maya</b>", "Maya\nOkafor: the kitchen",
+      "Abcdefghijklmnopqrstuvwxyz", "-Maya", "Maya-", "名前", "Майя", "😀",
+    ]) assert.equal(previewFirstName(asker, true), null, JSON.stringify(asker));
+  });
+
+  it("draws the mark, the name of the product, one sentence and the domain, and nothing else", () => {
+    const text = (name?: string | null) => words(renderToStaticMarkup(<PreviewCard firstName={name} />));
+    assert.equal(text(), "Please Clarify A question for you. pleaseclarify.com");
+    assert.equal(text(null), "Please Clarify A question for you. pleaseclarify.com");
+    assert.equal(text("Maya"), "Please Clarify Maya has a question for you. pleaseclarify.com");
+    const card = renderToStaticMarkup(<PreviewCard />);
+    assert.match(card, /padding:76px 84px;background:#C8BBFF;color:#221744/);
+    assert.match(card, /font-size:48px/);
+    assert.match(card, /font-size:98px;line-height:1\.02/);
+    assert.match(card, /font-family:IBM Plex Mono;[^"]*font-size:31px/);
+    assert.equal(card.match(/<img /g)?.length, 1);
+    assert.deepEqual(PREVIEW_SIZE, { width: 1200, height: 630 });
+  });
+
+  it("has no private field: its text and image address come from the id in the link alone", () => {
+    const image = (file: string) => [{ url: `/a/id-1/${file}`, width: 1200, height: 630, alt: "A question for you.", type: "image/png" }];
+    assert.deepEqual(previewMetadata("id-1"), {
+      description: "One question, a few choices. No app and no account.",
+      openGraph: { title: "A question for you.", description: "One question, a few choices. No app and no account.", type: "website", images: image("opengraph-image") },
+      twitter: { card: "summary_large_image", title: "A question for you.", description: "One question, a few choices. No app and no account.", images: image("twitter-image") },
+    });
+    // The function takes no token and no record, so a caller with no valid token gets the same preview.
+    assert.equal(previewMetadata.length, 1);
+    const all = JSON.stringify(previewMetadata("id-1"));
+    for (const pattern of [...PRIVATE.filter((p) => !/id-1/.test(p.source)), /token/i, /[?&]t=/, /@/, /answer/i]) assert.doesNotMatch(all, pattern);
+    // An id is only ever part of a path.
+    assert.equal(previewMetadata("../x?t=secret#y").openGraph.images[0].url, "/a/..%2Fx%3Ft%3Dsecret%23y/opengraph-image");
+  });
+});
