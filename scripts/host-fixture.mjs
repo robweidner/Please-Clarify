@@ -7,6 +7,7 @@
 // It calls no hosted service.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 
@@ -34,8 +35,8 @@ let serverLog = "";
 server.stdout.on("data", (d) => (serverLog += d));
 server.stderr.on("data", (d) => (serverLog += d));
 
-function get(host, proto, path) {
-  const headers = { host, "x-forwarded-host": host };
+function get(host, proto, path, extraHeaders) {
+  const headers = { host, "x-forwarded-host": host, ...extraHeaders };
   if (proto === "https") Object.assign(headers, { "x-forwarded-proto": "https", "x-forwarded-port": "443" });
   return new Promise((resolve, reject) => {
     const req = request({ host: "127.0.0.1", port, path, headers }, (res) => {
@@ -145,6 +146,43 @@ try {
       const res = await get(host, proto, "/clarify?utm_source=x");
       check(`${tag(host, "/clarify")} does not redirect`, res.status < 300 || res.status >= 400 ? !res.headers.location : false,
         `status ${res.status}, location ${res.headers.location}`);
+    }
+  }
+
+  const iconFiles = [
+    ["/favicon.ico", "favicon.ico", /^image\/(x-icon|vnd\.microsoft\.icon)$/],
+    ["/apple-touch-icon.png", "180.png", /^image\/png$/],
+  ];
+  for (const host of [GRILL, CLARIFY, CLARIFY, GRILL]) {
+    const brand = host === CLARIFY ? "please-clarify" : "grill-them";
+    for (const [alias, file, mime] of iconFiles) {
+      const asset = `/brand-icons/${brand}-${file}`;
+      const expected = readFileSync(new URL(`../public${asset}`, import.meta.url));
+      const res = await get(host, "https", alias);
+      check(`${host}${alias} returns the approved ${brand} bytes without caching`,
+        res.status === 200 && mime.test(res.headers["content-type"]) &&
+        res.body.equals(expected) && /\bno-store\b/.test(res.headers["cache-control"]),
+        `status ${res.status}, type ${res.headers["content-type"]}, cache ${res.headers["cache-control"]}, sha ${sha(res.body)}`);
+    }
+    for (const [path, pageBrand] of [
+      ["/", brand], ["/?brand=clarify", "please-clarify"], ["/app", brand], ["/clarify/sample", "please-clarify"],
+      ["/a/fictional-fixture?t=fixture-token", brand],
+    ]) {
+      // The proxy must derive the brand itself even when a caller supplies the internal header.
+      const forgedBrand = pageBrand === "please-clarify" ? "grill-them" : "please-clarify";
+      const res = await get(host, "https", path, { "x-brand-variant": forgedBrand });
+      const html = res.body.toString();
+      const icons = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"[^>]*>/g)]
+        .map(([, href]) => href);
+      const isAnswer = path.startsWith("/a/");
+      const expected = ["favicon.ico", "favicon.svg", "180.png"].map((file) => `/brand-icons/${pageBrand}-${file}`);
+      const correctIcons = isAnswer
+        ? icons.length === 1 && icons[0].startsWith("data:image/svg+xml,")
+        : icons.length === expected.length && expected.every((href) => icons.includes(href));
+      const startOfBody = html.indexOf("<body");
+      check(`${host}${isAnswer ? "/a/fictional-fixture" : path} declares only the expected icons in the initial head`,
+        res.status === 200 && correctIcons && icons.every((href) => html.indexOf(href) < startOfBody),
+        `status ${res.status}, icons ${icons.join(", ")}`);
     }
   }
 
