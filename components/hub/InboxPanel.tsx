@@ -67,12 +67,12 @@ export default function InboxPanel({ clarify, sb, grills, me, loaded, onAnswered
       } else {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
         if (j.error === "already_answered" || j.error === "expired") {
-          fail(j.error === "expired" ? "This grill expired before your answer arrived." : "This grill was already answered.");
+          fail(j.error === "expired" ? clarify ? "This question expired before your answer arrived." : "This grill expired before your answer arrived." : clarify ? "This question already has an answer." : "This grill was already answered.");
           onRefresh();
         } else {
           fail(
             r.status >= 500 ? "Something went wrong on our side. Your answer is still here, try again."
-            : r.status === 401 ? "This grill is not addressed to this account. Refresh and try again."
+            : r.status === 401 ? clarify ? "This question is unavailable to this account." : "This grill is not addressed to this account. Refresh and try again."
             : "That answer could not be sent. Check it and try again.",
           );
         }
@@ -86,7 +86,7 @@ export default function InboxPanel({ clarify, sb, grills, me, loaded, onAnswered
   if (grills.length === 0)
     return (
       <div className="rounded-3xl border border-dashed border-white/15 bg-white/[0.02] px-6 py-12 text-center">
-        <p aria-hidden className="text-3xl">📥</p>
+        <p aria-hidden className="text-3xl">{clarify ? "" : "📥"}</p>
         <p className="mt-3 text-base font-semibold text-white/85">{loaded ? "Nothing is waiting on you" : "Loading your inbox…"}</p>
         {loaded && <p className="mx-auto mt-1.5 max-w-sm text-sm text-white/45">{clarify ? "Questions sent to your account appear here." : "When someone grills your account, the question lands here and you answer it in one tap. No link to hunt for."}</p>}
       </div>
@@ -127,9 +127,10 @@ export default function InboxPanel({ clarify, sb, grills, me, loaded, onAnswered
               {isOpen && (
                 <div className="px-4 pb-4">
                   {state === "pending" && questions.length > 0 && (
-                    <div className="flex justify-center pt-1">
+                    <div className={clarify ? "pt-3" : "flex justify-center pt-1"}>
                       <SteppedGrill
                         key={g.id}
+                        clarify={clarify}
                         asker={asker}
                         context={g.context}
                         questions={questions}
@@ -139,7 +140,7 @@ export default function InboxPanel({ clarify, sb, grills, me, loaded, onAnswered
                       />
                     </div>
                   )}
-                  {state === "pending" && questions.length === 0 && <p className="text-sm text-white/50">This grill has no question to answer.</p>}
+                  {state === "pending" && questions.length === 0 && <p className="text-sm text-white/50">{clarify ? "This question has no answerable fields." : "This grill has no question to answer."}</p>}
                   {state === "answered" && (
                     <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-4 py-3 text-sm text-white">
                       {justSent === g.id && (
@@ -152,7 +153,7 @@ export default function InboxPanel({ clarify, sb, grills, me, loaded, onAnswered
                       <span className="mt-1 block text-xs text-emerald-100/70">{[g.answered_by, timeLabel(g.answered_at)].filter(Boolean).join(" · ")}</span>
                     </div>
                   )}
-                  {state === "expired" && <p className="text-sm text-white/50">Nobody answered within 24 hours, so this one closed. {asker} can send a fresh grill.</p>}
+                  {state === "expired" && <p className="text-sm text-white/50">{clarify ? "This question closed before it was answered." : `Nobody answered within 24 hours, so this one closed. ${asker} can send a fresh grill.`}</p>}
                 </div>
               )}
             </li>

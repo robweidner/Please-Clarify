@@ -23,14 +23,18 @@ export const contextSentence = (context: string) => {
   return why ? `To help ${why}` : "";
 };
 
-export type ShareParts = { recipient?: string | null; context?: string | null; question: string; tone: Tone };
+export type ShareParts = { recipient?: string | null; context?: string | null; question: string; tone: Tone; clarify?: boolean };
 
 // The message without its link. shareMessage() appends the link after one space.
-export function shareLead({ recipient, context, question, tone }: ShareParts): string {
+export function shareLead({ recipient, context, question, tone, clarify }: ShareParts): string {
   const who = oneLine(recipient);
   const why = contextPhrase(context);
   const purpose = why ? ` to help ${why}` : "";
   const q = oneLine(question);
+  if (clarify) {
+    const greeting = tone === "professional" ? "Hello" : "Hi";
+    return `${greeting}${who ? ` ${who}` : ""}, I have a question${purpose}. ${q} You can reply here:`;
+  }
   return tone === "professional"
     ? `${who ? `Hi ${who},` : "Hi,"} quick clarification${purpose}: ${q} Answer here (no login needed):`
     : `${who ? `Hey ${who}!` : "Hey!"} Quick question${purpose}: ${q} Tap to answer (takes 5 sec):`;

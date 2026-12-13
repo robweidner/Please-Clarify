@@ -1,3 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ShareCard from "@/components/ShareCard";
+import { readReplyHistory, workspaceRow } from "@/components/hub/workspace-reads";
+import { shareMessage } from "@/lib/share";
+
 import { coalesceReplyRefresh } from "@/components/hub/reply-refresh";
 
 import { rememberReplyReturn, replyIdFromHash, takeReplyReturn } from "@/lib/clarify/reply-return";
@@ -89,4 +95,50 @@ test("reply refreshes coalesce without interrupting a read", async () => {
   await refresh();
   assert.deepEqual(finished, [0]);
   assert.equal(release.length, 2);
+});
+
+test("workspace rows require the active account and exact brand", () => {
+  const sent = { ...row("sent", "", null), asker_user_id: "me", brand_variant: "please-clarify" } as const;
+  const received = { ...sent, asker_user_id: "other", recipient_user_id: "me", brand_variant: "grill-them" } as const;
+  assert.equal(workspaceRow(sent, "me", "please-clarify"), true);
+  assert.equal(workspaceRow(sent, "other", "please-clarify"), false);
+  assert.equal(workspaceRow(sent, "me", "grill-them"), false);
+  assert.equal(workspaceRow(received, "me", "grill-them"), true);
+  assert.equal(workspaceRow(received, "me", "please-clarify"), false);
+  assert.equal(workspaceRow({ ...received, brand_variant: undefined }, "me", "grill-them"), false);
+});
+
+test("history waits for the visible fallback and spaces burst requests", () => {
+  assert.equal(readReplyHistory(true, false, -Infinity, 0), true);
+  assert.equal(readReplyHistory(true, false, 0, 2_000), false);
+  assert.equal(readReplyHistory(true, false, 0, 15_000), true);
+  assert.equal(readReplyHistory(false, true, 0, 60_000), false);
+  assert.equal(readReplyHistory(true, true, 0, 499), false);
+  assert.equal(readReplyHistory(true, true, 0, 500), true);
+});
+
+test("Please Clarify copied messages use reply wording and omit speed claims", () => {
+  const parts = { recipient: "Priya", question: "Who will approve the scope?", tone: "professional" } as const;
+  const link = "https://pleaseclarify.com/a/test?t=fictional";
+  const message = shareMessage({ ...parts, clarify: true }, link);
+  assert.match(message, /^Hello Priya, I have a question/);
+  assert.ok(message.endsWith(link));
+  assert.doesNotMatch(message, /quick|tap|seconds|grill|friend/i);
+  assert.match(shareMessage({ ...parts, tone: "friendly" }, link), /takes 5 sec/);
+});
+
+
+test("the Please Clarify share card uses its pane layout and clear action labels", () => {
+  const noop = () => {};
+  const html = renderToStaticMarkup(createElement(ShareCard, {
+    clarify: true, grill: row("pending", "2026-12-11T08:00:00Z", null, "pending"),
+    link: "https://pleaseclarify.com/a/test?t=fictional", meta: { tone: "professional" },
+    canShare: false, copied: "", unsaved: false, busy: false,
+    onShare: noop, onClose: noop, onCopy: noop, onTone: noop, onFollowUp: noop,
+  }));
+  assert.match(html, /class="shareGrid"/);
+  assert.match(html, /Share your question/);
+  assert.match(html, /Copy message/);
+  assert.match(html, /Open answer link/);
+  assert.doesNotMatch(html, /bg-fire|takes 5 sec|grill/i);
 });

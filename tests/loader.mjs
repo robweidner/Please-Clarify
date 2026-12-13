@@ -25,6 +25,9 @@ registerHooks({
     }
   },
   load(url, context, nextLoad) {
+    if (url.startsWith("file:") && url.endsWith(".module.css")) {
+      return { format: "module", source: "export default new Proxy({}, { get: (_, name) => String(name) });", shortCircuit: true };
+    }
     if (url.startsWith("file:") && url.endsWith(".tsx")) {
       const source = readFileSync(fileURLToPath(url), "utf8");
       const { outputText } = ts.transpileModule(source, {

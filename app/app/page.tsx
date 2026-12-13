@@ -74,13 +74,13 @@ function readMeta(raw: unknown): Record<string, ShareMeta> {
 }
 
 // POST /api/grill failures, in words the person can act on.
-function sendError(status: number, j: { error?: string; detail?: string }): string {
+function sendError(status: number, j: { error?: string; detail?: string }, clarify = false): string {
   switch (j.error) {
-    case "parent_not_found": return "The grill you are following up on is no longer available. Tap “Send as new” and try again.";
-    case "buddy_not_found": return "That buddy no longer exists. Pick another recipient and try again.";
+    case "parent_not_found": return clarify ? "The original question is unavailable. Choose “Send as new” to continue." : "The grill you are following up on is no longer available. Tap “Send as new” and try again.";
+    case "buddy_not_found": return clarify ? "That contact is unavailable. Choose another recipient." : "That buddy no longer exists. Pick another recipient and try again.";
     case "invalid_questions": return "One of the questions could not be accepted. Keep each short label under 16 characters and each option unique.";
     case "unauthorized": return "Your session ended. Sign in again to send.";
-    default: return j.detail || j.error || `Request failed (${status})`;
+    default: return clarify ? "Could not send the question. Try again." : j.detail || j.error || `Request failed (${status})`;
   }
 }
 
@@ -174,7 +174,7 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
   const [toast, setToast] = useState("");
   const [canShare, setCanShare] = useState(false);
   const [alerts, setAlerts] = useState<AlertState>("unsupported");
-  const [f, setF] = useState<Form>(() => blankForm("friendly"));
+  const [f, setF] = useState<Form>(() => blankForm(clarify ? "professional" : "friendly"));
   // The grill on the big share card, and whether its link failed to save in this browser.
   const [card, setCard] = useState<Grill | null>(null);
   const [unsaved, setUnsaved] = useState("");
@@ -269,9 +269,9 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const metaFor = (id: string): ShareMeta => meta[id] ?? { tone: "friendly" };
+  const metaFor = (id: string): ShareMeta => meta[id] ?? { tone: clarify ? "professional" : "friendly" };
   const messageFor = (g: Grill, link: string) =>
-    shareMessage({ recipient: g.recipient, context: metaFor(g.id).context, question: shareQuestion(g), tone: metaFor(g.id).tone }, link);
+    shareMessage({ recipient: g.recipient, context: metaFor(g.id).context, question: shareQuestion(g), tone: metaFor(g.id).tone, clarify }, link);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -302,7 +302,7 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
         if (j.error === "buddy_not_found") void buddies.reload();
-        throw new Error(sendError(r.status, j));
+        throw new Error(sendError(r.status, j, clarify));
       }
       const url = safeAnswerUrl(j.answer_page_url);
       const id = typeof j.request_id === "string" ? j.request_id : "";
@@ -327,7 +327,7 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
         questions,
         parent_grill_id: f.parent?.id ?? null, buddy_id: buddy?.id ?? null,
         asker_user_id: user.id, recipient_user_id: buddy?.linked_user_id ?? null, source: "app",
-        ...(clarify && { brand_variant: "please-clarify" }),
+        brand_variant: clarify ? "please-clarify" : "grill-them",
       };
       track(row);
       setCard(row);
@@ -414,6 +414,8 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
     <ShareCard
       clarify={clarify}
       key={cardGrill.id}
+      embedded={clarify && tab === "waiting"}
+
       grill={cardGrill}
       link={links[cardGrill.id]}
       meta={metaFor(cardGrill.id)}
@@ -425,7 +427,14 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
       onTone={(tone) => setTone(cardGrill.id, tone)}
       onFollowUp={() => followUp(cardGrill)}
       busy={busy}
-      onClose={() => setCard(null)}
+      onClose={() => {
+        setCard(null);
+        if (clarify && tab === "waiting") {
+          requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-share-opener="${CSS.escape(cardGrill.id)}"]`)?.focus());
+        } else if (clarify) {
+          requestAnimationFrame(() => questionInput.current?.focus());
+        }
+      }}
     />
   );
   const composer = <>
@@ -476,26 +485,31 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
       waitingActions={(row) => {
         const link = links[row.id];
         if (!link) return <p>{row.recipient_user_id ? "Sent to their inbox." : "The answer link is available in the browser or agent that created this question."}</p>;
+        if (cardGrill?.id === row.id) return <div className="min-w-0 w-full">{shareCard}</div>;
         return <>
           <input readOnly aria-label="Answer link" value={link} className="mb-1 w-full rounded-md border border-current/25 p-2 text-sm" onFocus={(e) => e.target.select()} />
           <button type="button" className={clarifyStyle.link} onClick={() => copy(`m:${row.id}`, messageFor(row, link))}>{copied === `m:${row.id}` ? "Copied" : "Copy message"}</button>
           <button type="button" className={clarifyStyle.link} onClick={() => copy(`l:${row.id}`, link)}>{copied === `l:${row.id}` ? "Copied" : "Copy link"}</button>
           <a href={link} target="_blank" rel="noopener noreferrer" className={`${clarifyStyle.link} inline-flex items-center gap-1`}>Open link<OpenIcon className="h-3 w-3" /></a>
-          <button type="button" className={clarifyStyle.link} onClick={() => setCard(row)}>Share card</button>
-          {cardGrill?.id === row.id && <div className="mt-2 w-full rounded-2xl bg-[#1c1815] p-4 text-white">
-            {shareCard}
-          </div>}
+          <button type="button" className={clarifyStyle.link} data-share-opener={row.id} onClick={() => setCard(row)}>Share card</button>
         </>;
       }}
     >
-      <div hidden={tab !== "outbox"} className="mt-4 rounded-2xl bg-[#1c1815] p-4 text-white">{composer}</div>
-      <div hidden={tab !== "inbox"} className="mt-4 rounded-2xl bg-[#1c1815] p-4 text-white">{inboxPanel}</div>
-      {visited.buddies && <div hidden={tab !== "buddies"} className="mt-4 rounded-2xl bg-[#1c1815] p-4 text-white">{buddiesPanel}</div>}
-      {visited.connect && <div hidden={tab !== "connect"}>
-        {alerts === "default" && <button type="button" className={clarifyStyle.link} onClick={enableAlerts}>Enable browser alerts</button>}
-        {alerts === "granted" && <button type="button" className={clarifyStyle.link} onClick={() => { primeAudio(); playChime(); }}>Play the answer chime</button>}
-        {alerts === "denied" && <p className="my-2">Browser alerts are blocked by your browser settings.</p>}
-        <div className="mt-4 rounded-2xl bg-[#1c1815] p-4 text-white">{connectPanel}</div>
+      <div hidden={tab !== "outbox"} className={clarifyStyle.panel}>{composer}</div>
+      <div hidden={tab !== "inbox"} className={clarifyStyle.panel}>{inboxPanel}</div>
+      {visited.buddies && <div hidden={tab !== "buddies"} className={clarifyStyle.panel}>{buddiesPanel}</div>}
+      {visited.connect && <div hidden={tab !== "connect"} className={clarifyStyle.panel}>
+        <section className={clarifyStyle.browserAlerts} aria-labelledby="browser-alerts-title">
+          <h2 id="browser-alerts-title">Browser alerts</h2>
+          {alerts === "default" && <button type="button" className={clarifyStyle.link} onClick={enableAlerts}>Enable browser alerts</button>}
+          {alerts === "granted" && <>
+            <p>Browser alerts are on.</p>
+            <button type="button" className={clarifyStyle.link} onClick={() => { primeAudio(); playChime(); }}>Play the answer chime</button>
+          </>}
+          {alerts === "denied" && <p>Browser alerts are blocked by your browser settings.</p>}
+          {alerts === "unsupported" && <p>Browser alerts are unavailable here.</p>}
+        </section>
+        {connectPanel}
       </div>}
     </ClarifyWorkspace>
   );

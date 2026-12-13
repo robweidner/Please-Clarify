@@ -153,16 +153,17 @@ export default function ConnectPanel({ clarify, sb, userEmail, copied, onCopy }:
     setSaving(false);
   }
 
+  const Technical = clarify ? "details" : "div";
   const setup = snippetsFor(agent, KEY_PLACEHOLDER);
   const prefsDirty = !!prefs && !!saved
     && (prefs.email_on_answer !== saved.email_on_answer || prefs.email_on_incoming !== saved.email_on_incoming || (prefs.notify_email ?? "").trim() !== (saved.notify_email ?? ""));
 
   return (
     <div className="space-y-5">
-      <div>
+      {!clarify && <div>
         <h1 className="text-xl font-semibold">Connect &amp; alerts</h1>
         <p className="mt-0.5 text-sm text-white/50">Give your agents a key, paste one snippet, and choose which emails you get.</p>
-      </div>
+      </div>}
 
       <section aria-labelledby="keys-title" className={panel}>
         <h2 id="keys-title" className="text-base font-semibold">Personal API keys</h2>
@@ -227,7 +228,7 @@ export default function ConnectPanel({ clarify, sb, userEmail, copied, onCopy }:
 
       <section aria-labelledby="setup-title" className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="setup-title" className="text-base font-semibold">1-click agent setup</h2>
+          <h2 id="setup-title" className="text-base font-semibold">{clarify ? "Agent setup" : "1-click agent setup"}</h2>
           <Segmented
             label="Agent"
             value={agent}
@@ -236,6 +237,8 @@ export default function ConnectPanel({ clarify, sb, userEmail, copied, onCopy }:
           />
         </div>
         <p className="mt-2 text-sm text-white/50">{clarify ? "The shared MCP service supports agent setup. Questions sent through it do not appear in Please Clarify." : setup.intro}</p>
+        <Technical className={clarify ? "mt-3" : "contents"}>
+          {clarify && <summary>Technical setup details</summary>}
         <div className="mt-4 space-y-4">
           {setup.steps.map((s, i) => (
             <div key={s.title}>
@@ -244,28 +247,29 @@ export default function ConnectPanel({ clarify, sb, userEmail, copied, onCopy }:
                 <CopyButton id={`snip:${agent}:${i}`} text={s.code} copied={copied} onCopy={onCopy} />
               </div>
               <pre className="overflow-x-auto rounded-2xl border border-white/10 bg-black/40 p-3.5 font-mono text-xs leading-relaxed text-white/85"><code>{s.code}</code></pre>
-              {s.note && <p className="mt-1.5 px-1 text-xs text-white/45">{s.note}</p>}
+              {s.note && <p className="mt-1.5 px-1 text-xs text-white/45">{clarify ? "Use the specified template and webhook settings." : s.note}</p>}
             </div>
           ))}
         </div>
         <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white/55">
           Replace <code className="font-mono text-amber-200">{KEY_PLACEHOLDER}</code> with your key. Then teach the agent how to ask well with the skill at <code className="font-mono text-white/80">{setup.skill}</code> {clarify ? "in the project repository." : "in the Grill Them repo."}
         </p>
+        </Technical>
       </section>
 
       <section aria-labelledby="email-title" className={panel}>
-        <h2 id="email-title" className="text-base font-semibold">Email notifications</h2>
-        <p className="mt-1 text-sm text-white/50">Browser alerts only work while this tab is open. Email reaches you anywhere.</p>
+        <h2 id="email-title" className="text-base font-semibold">{clarify ? "Email preferences" : "Email notifications"}</h2>
+        <p className="mt-1 text-sm text-white/50">{clarify ? "Email delivery is not active. You can save your preferences here." : "Browser alerts only work while this tab is open. Email reaches you anywhere."}</p>
         {prefs === null ? (
           prefsErr
             ? <div className={`${errorBox} mt-4 flex items-center justify-between gap-3`} role="alert"><span>{prefsErr}</span><button type="button" onClick={() => void loadPrefs()} className={pill}>Retry</button></div>
             : <p className="mt-4 text-sm text-white/40">Loading your email settings…</p>
         ) : (
           <form onSubmit={savePrefs} className="mt-4 space-y-3">
-            <Toggle checked={prefs.email_on_answer} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_answer: v }); }} title={clarify ? "Email me when someone answers my question" : "Email me when someone answers my grill"} hint="One email per answer, with the answer inside." />
-            <Toggle checked={prefs.email_on_incoming} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_incoming: v }); }} title={clarify ? "Email me when someone asks me a question" : "Email me when someone grills me"} hint={clarify ? "One email per incoming question, with a link to answer." : "One email per incoming grill, with a link to answer."} />
+            <Toggle checked={prefs.email_on_answer} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_answer: v }); }} title={clarify ? "Replies to my questions" : "Email me when someone answers my grill"} hint={clarify ? "Preference for replies to your questions." : "One email per answer, with the answer inside."} />
+            <Toggle checked={prefs.email_on_incoming} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_incoming: v }); }} title={clarify ? "Questions sent to me" : "Email me when someone grills me"} hint={clarify ? "Preference for questions sent to you." : "One email per incoming grill, with a link to answer."} />
             <label className="block pt-1">
-              <span className={label}>Send them to <span className="normal-case tracking-normal text-white/35">(optional)</span></span>
+              <span className={label}>{clarify ? "Notification address" : "Send them to"} <span className="normal-case tracking-normal text-white/35">(optional)</span></span>
               <input className={input} type="email" inputMode="email" autoComplete="email" placeholder={userEmail || "you@example.com"} value={prefs.notify_email ?? ""} onChange={(e) => { setPrefsNote(""); setPrefs({ ...prefs, notify_email: e.target.value }); }} maxLength={254} disabled={saving} />
               <span className="mt-1.5 block px-1 text-xs text-white/40">Leave empty to use your sign-in email{userEmail ? ` (${userEmail})` : ""}.</span>
             </label>

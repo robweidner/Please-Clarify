@@ -19,18 +19,16 @@ export default function ActivityFeed({ sb, userId }: { sb: Sb; userId: string })
     let ticket = 0;
     async function load() {
       const mine = ++ticket;
-      const { data, error } = await sb.from("grill_events").select("id,grill_id,event,at").order("at", { ascending: false }).limit(12);
+      const { data, error } = await sb.from("grill_events").select("id,grill_id,event,at,grills!inner(brand_variant,asker_user_id)")
+        .eq("grills.brand_variant", "grill-them").eq("grills.asker_user_id", userId).order("at", { ascending: false }).limit(12);
       if (!active || mine !== ticket) return;
       setFailed(!!error);
-      if (data) setEvents((current) => latest([...current, ...data as Event[]]));
+      if (data) setEvents(latest(data as Event[]));
     }
     void load();
     const ch = sb
       .channel(`grill-events-${userId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "grill_events" }, ({ new: row }) => {
-        const event = row as Event;
-        if (active) setEvents((current) => latest([event, ...current]));
-      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "grill_events" }, () => { if (active) void load(); })
       .subscribe((status) => { if (status === "SUBSCRIBED") void load(); });
     return () => { active = false; void sb.removeChannel(ch); };
   }, [userId, sb]);

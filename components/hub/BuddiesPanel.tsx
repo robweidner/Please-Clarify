@@ -67,6 +67,7 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
     requestAnimationFrame(() => nameInput.current?.focus());
   }, [addSignal]);
 
+  const contact = clarify ? "contact" : "buddy";
   const slug = slugifyBuddy(f.name);
   const existing = slug ? buddies.find((b) => b.slug === slug) : undefined;
   const showForm = adding || (state.state === "ready" && buddies.length === 0);
@@ -77,7 +78,7 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
     if (saving) return;
     setErr(""); setNote("");
     const display_name = f.name.trim();
-    if (!slug) { setErr("Give your buddy a name with at least one letter or number."); return; }
+    if (!slug) { setErr(`Give your ${contact} a name with at least one letter or number.`); return; }
     const body: Record<string, unknown> = { display_name, channel_type: f.channel };
     if (f.channel === "account") {
       const email = f.email.trim();
@@ -95,7 +96,7 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
       const j = await hubFetch<{ buddy: Buddy }>(sb, "/api/buddies", { method: "POST", body });
       await state.reload();
       setF(blank); setAdding(false);
-      setNote(`${j.buddy?.display_name ?? display_name} is saved${j.buddy?.status === "invited" ? ". They get an email invite with your first grill." : "."}`);
+      setNote(`${j.buddy?.display_name ?? display_name} is saved${!clarify && j.buddy?.status === "invited" ? ". They get an email invite with your first grill." : "."}`);
       if (j.buddy?.id) setOpenId(j.buddy.id);
     } catch (x) {
       setErr(messageOf(x) + (f.channel === "webhook" ? " Webhook URLs must be public https:// addresses." : ""));
@@ -109,9 +110,9 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
     try {
       await hubFetch(sb, `/api/buddies?id=${encodeURIComponent(b.id)}`, { method: "DELETE" });
       await state.reload();
-      setNote(`${b.display_name} was removed. Past grills stay in your Outbox.`);
+      setNote(`${b.display_name} was removed. ${clarify ? "Your questions are still available in the workspace." : "Past grills stay in your Outbox."}`);
     } catch (x) {
-      setErr(messageOf(x, "Could not remove that buddy."));
+      setErr(messageOf(x, `Could not remove that ${contact}.`));
     }
     setRemoving(""); setConfirmId("");
   }
@@ -125,7 +126,7 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
         </div>
         {!showForm && (
           <button type="button" onClick={() => { setAdding(true); requestAnimationFrame(() => nameInput.current?.focus()); }} className={amberBtn}>
-            <PlusIcon className="h-3.5 w-3.5" />Add buddy
+            <PlusIcon className="h-3.5 w-3.5" />Add {contact}
           </button>
         )}
       </div>
@@ -141,23 +142,23 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
       {showForm && (
         <form onSubmit={save} className={`${panel} pop-in space-y-4`}>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold">Add a buddy</h2>
+            <h2 className="text-base font-semibold">Add a {contact}</h2>
             {buddies.length > 0 && (
-              <button type="button" onClick={() => { setAdding(false); setErr(""); }} aria-label="Close the add buddy form" className="grid h-8 w-8 place-items-center rounded-full text-white/50 transition hover:bg-white/10 hover:text-white"><CloseIcon /></button>
+              <button type="button" onClick={() => { setAdding(false); setErr(""); }} aria-label={`Close the add ${contact} form`} className="grid h-8 w-8 place-items-center rounded-full text-white/50 transition hover:bg-white/10 hover:text-white"><CloseIcon /></button>
             )}
           </div>
           <label className="block">
             <span className={label}>Display name</span>
-            <input ref={nameInput} className={input} placeholder="My Wife, Sam, Priya's Grok Bot" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={200} required disabled={saving} />
+            <input ref={nameInput} className={input} placeholder={clarify ? "Priya Patel" : "My Wife, Sam, Priya's Grok Bot"} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={200} required disabled={saving} />
             <span className="mt-1.5 block px-1 text-xs text-white/40">
-              {existing ? <>Saving updates your existing buddy <span className="text-amber-200">@{existing.slug}</span>.</> : slug ? <>Handle: <span className="text-white/70">@{slug}</span></> : "The handle is made from the name."}
+              {existing ? <>Saving updates your existing {contact} <span className="text-amber-200">@{existing.slug}</span>.</> : slug ? <>Handle: <span className="text-white/70">@{slug}</span></> : "The handle is made from the name."}
             </span>
           </label>
 
           <div>
             <span className={label}>Channel</span>
-            <Segmented label="Channel type" size="md" value={f.channel} onChange={(channel) => { setErr(""); setF({ ...f, channel }); }} disabled={saving} options={CHANNELS.map(({ id, label: text }) => ({ id, label: text }))} />
-            <p className="mt-2 px-1 text-xs text-white/45">{clarify && f.channel === "account" ? "They answer in their inbox. If they have not signed up yet, they get an email with the answer link." : CHANNELS.find((c) => c.id === f.channel)?.help}</p>
+            <Segmented label="Channel type" size="md" value={f.channel} onChange={(channel) => { setErr(""); setF({ ...f, channel }); }} disabled={saving} options={CHANNELS.map(({ id, label: text }) => ({ id, label: clarify && id === "account" ? "Inbox" : text }))} />
+            <p className="mt-2 px-1 text-xs text-white/45">{clarify && f.channel === "account" ? "A linked contact can answer in their inbox. You can also share the answer link." : clarify && f.channel === "webhook" ? "Send questions to this contact’s webhook." : CHANNELS.find((c) => c.id === f.channel)?.help}</p>
           </div>
 
           {f.channel === "account" && (
@@ -176,21 +177,21 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
                 <span className={label}>Bearer key <span className="normal-case tracking-normal text-white/35">(optional, write-only)</span></span>
                 <input className={input} type="password" autoComplete="new-password" placeholder="Sent as Authorization: Bearer …" value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} maxLength={1024} disabled={saving} />
               </label>
-              <p className="px-1 text-xs text-white/40 sm:col-span-2">The key is stored on the server and never shown again. Saving a buddy again without a key removes the old one.</p>
+              <p className="px-1 text-xs text-white/40 sm:col-span-2">The key is stored on the server and never shown again. Saving this {contact} again without a key removes the old one.</p>
             </div>
           )}
 
           {err && <p className={errorBox} role="alert">{err}</p>}
-          <button disabled={saving} className={primaryBtn}>{saving ? "Saving…" : existing ? "Update buddy" : "Save buddy"}</button>
+          <button disabled={saving} className={primaryBtn}>{saving ? "Saving…" : existing ? `Update ${contact}` : `Save ${contact}`}</button>
         </form>
       )}
       {!showForm && err && <p className={errorBox} role="alert">{err}</p>}
 
-      {state.state === "loading" && buddies.length === 0 && <p className="px-1 text-sm text-white/40">Loading your buddies…</p>}
+      {state.state === "loading" && buddies.length === 0 && <p className="px-1 text-sm text-white/40">Loading your {clarify ? "contacts" : "buddies"}…</p>}
 
       {buddies.length > 0 && (
         <>
-          <h2 className={`${sectionTitle} px-1 pt-2`}>Your buddies <span className="normal-case tracking-normal text-white/35">· tap one for the full thread</span></h2>
+          <h2 className={`${sectionTitle} px-1 pt-2`}>{clarify ? "Saved contacts" : <>Your buddies <span className="normal-case tracking-normal text-white/35">· tap one for the full thread</span></>}</h2>
           <ul className="space-y-3">
             {buddies.map((b) => {
               const info = buddyBadge(b);
@@ -208,12 +209,12 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
                           <span className="text-xs text-white/40">@{b.slug}</span>
                         </span>
                         <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span className={`${badge} ${badgeTone.plain}`}>{info.channel}</span>
+                          <span className={`${badge} ${badgeTone.plain}`}>{clarify && b.channel_type === "account" ? "Inbox" : info.channel}</span>
                           <span className={`${badge} ${badgeTone[info.tone]}`}>
                             {info.tone !== "plain" && <span className={`h-1.5 w-1.5 rounded-full ${info.tone === "ok" ? "bg-emerald-400" : "bg-amber-300"}`} />}
                             {info.status}
                           </span>
-                          <span className="text-xs text-white/35">{[detail, history.length ? `${history.length} grill${history.length === 1 ? "" : "s"}` : "No grills yet"].filter(Boolean).join(" · ")}</span>
+                          <span className="text-xs text-white/35">{[detail, history.length ? `${history.length} ${clarify ? "question" : "grill"}${history.length === 1 ? "" : "s"}` : clarify ? "No questions yet" : "No grills yet"].filter(Boolean).join(" · ")}</span>
                         </span>
                       </span>
                     </button>
@@ -234,7 +235,7 @@ export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy,
                     <div className="border-t border-white/10 px-4 pb-4 pt-3">
                       <p className="mb-3 text-xs font-medium uppercase tracking-wider text-white/45">Conversation with {b.display_name}</p>
                       {history.length === 0 ? (
-                        <p className="text-sm text-white/45">Nothing yet. Send {b.display_name} a first grill and the back-and-forth shows up here.</p>
+                        <p className="text-sm text-white/45">{clarify ? "Questions with this contact will appear here." : `Nothing yet. Send ${b.display_name} a first grill and the back-and-forth shows up here.`}</p>
                       ) : (
                         <ol className="ml-1 space-y-5 border-l border-white/10 pl-5">
                           {history.map((g) => {

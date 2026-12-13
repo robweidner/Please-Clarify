@@ -5,6 +5,7 @@ import { shareLead, shareMessage, type Tone } from "@/lib/share";
 import FollowUpButton from "@/components/FollowUpButton";
 import MessageBubble from "@/components/MessageBubble";
 import ToneToggle from "@/components/ToneToggle";
+import styles from "@/components/hub/ClarifyWorkspace.module.css";
 import { CheckIcon, CloseIcon, CopyIcon, LinkIcon, OpenIcon, ShareIcon } from "@/components/icons";
 
 // webhookSource: "buddy" is a buddy's own bot webhook, "secret" a server-side WEBHOOK_<SLUG> route.
@@ -31,12 +32,13 @@ const secondary = `${action} basis-[40%] border border-white/15 bg-white/[0.05] 
 
 type Props = {
   clarify?: boolean;
+  embedded?: boolean;
   onFollowUp: () => void; busy: boolean;
   grill: Grill; link?: string; meta: ShareMeta; canShare: boolean; copied: string; unsaved: boolean;
   onCopy: (key: string, text: string) => void; onShare: (text: string) => void; onTone: (tone: Tone) => void; onClose: () => void;
 };
 
-export default function ShareCard({ clarify, grill, link, meta, canShare, copied, unsaved, onFollowUp, busy, onCopy, onShare, onTone, onClose }: Props) {
+export default function ShareCard({ clarify, embedded, grill, link, meta, canShare, copied, unsaved, onFollowUp, busy, onCopy, onShare, onTone, onClose }: Props) {
   const state = stateOf(grill);
   const box = useRef<HTMLElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
@@ -48,13 +50,46 @@ export default function ShareCard({ clarify, grill, link, meta, canShare, copied
     primary.current?.focus({ preventScroll: true });
   }, []);
 
-  const parts = { recipient: grill.recipient, context: meta.context, question: shareQuestion(grill), tone: meta.tone };
+  const parts = { clarify, recipient: grill.recipient, context: meta.context, question: shareQuestion(grill), tone: meta.tone };
   const routed = meta.webhookSource === "buddy" || meta.webhookSource === "secret";
   const delivered = routed && typeof meta.webhookStatus === "number" && meta.webhookStatus >= 200 && meta.webhookStatus < 300;
   const inbox = meta.inbox === true || !!grill.recipient_user_id;
   const who = grill.recipient || "them";
   const count = questionCount(grill);
   const chip = "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium";
+
+  if (clarify) return (
+    <section ref={box} aria-label="Ready to share" className={styles.shareCard}>
+      <div className={styles.shareHeading}>
+        <h2>{state === "answered" ? "Reply received" : state === "expired" ? "Question expired" : "Share your question"}</h2>
+        <button type="button" className={styles.link} onClick={onClose} aria-label="Close share card">Close</button>
+      </div>
+      {!embedded && <p className={styles.shareQuestion}>{shareQuestion(grill)}</p>}
+      {state === "answered" ? <>
+        <p className={styles.shareMessage}>{grill.answer}</p>
+        <button ref={primary} type="button" className={styles.primary} onClick={onFollowUp} disabled={busy}>Ask a follow-up</button>
+      </> : state === "expired" || !link ? (
+        <p>{state === "expired" ? "This answer link has expired." : "This answer link is unavailable in this browser."}</p>
+      ) : <>
+        <p className={styles.shareInstructions}>{inbox
+          ? "The question is in their inbox. You can also share this link."
+          : delivered ? "The question was sent to their bot. You can also share this link."
+          : routed ? "Bot delivery failed. You can send the answer link directly."
+          : "Send this message or share the answer link directly."}</p>
+        <p className={styles.shareMessage}>{shareLead(parts)} <span>{link}</span></p>
+        <div className={styles.shareTone}><span>Message tone</span><ToneToggle compact clarify={clarify} value={meta.tone} onChange={onTone} /></div>
+        <div className={styles.shareGrid}>
+          <button ref={primary} type="button" className={styles.primary} onClick={() => onCopy(`m:${grill.id}`, shareMessage(parts, link))}>
+            {copied === `m:${grill.id}` ? "Copied" : "Copy message"}
+          </button>
+          <button type="button" onClick={() => onCopy(`l:${grill.id}`, link)}>{copied === `l:${grill.id}` ? "Copied" : "Copy link"}</button>
+          <a href={link} target="_blank" rel="noopener noreferrer">Open answer link</a>
+          {canShare && <button type="button" onClick={() => onShare(shareMessage(parts, link))}>Share message</button>}
+        </div>
+        {unsaved && <p role="alert">This browser could not save the link. Copy it before closing this tab.</p>}
+      </>}
+    </section>
+  );
 
   return (
     <section
@@ -111,7 +146,7 @@ export default function ShareCard({ clarify, grill, link, meta, canShare, copied
           <MessageBubble className="mt-4" lead={shareLead(parts)} link={link} />
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             <span className="text-xs text-white/40">Tone</span>
-            <ToneToggle compact value={meta.tone} onChange={onTone} />
+            <ToneToggle compact clarify={clarify} value={meta.tone} onChange={onTone} />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <button

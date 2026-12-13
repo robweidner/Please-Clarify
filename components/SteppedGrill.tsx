@@ -64,7 +64,8 @@ function Choice({ kind, on, label, description, recommended, quiet, disabled, on
   );
 }
 
-export default function SteppedGrill({ asker, context, questions, sending, error, focusFirst = false, onSubmit }: {
+export default function SteppedGrill({ clarify, asker, context, questions, sending, error, focusFirst = false, onSubmit }: {
+  clarify?: boolean;
   asker: string;
   context?: string | null;
   questions: QuestionSpec[];
@@ -158,14 +159,14 @@ export default function SteppedGrill({ asker, context, questions, sending, error
   const primaryLabel = sending ? "Sending…" : !last ? "Next" : error ? `Retry: ${sendLabel.toLowerCase()}` : sendLabel;
   const primaryReady = last ? allReady : ready;
   const verb = last ? "send" : "continue";
-  const hint = !hasOptions ? `Type a short reply to ${verb}.`
+  const hint = clarify ? "Choose an option or write your own reply." : !hasOptions ? `Type a short reply to ${verb}.`
     : multi ? `Tap every one that fits, or write your own, to ${verb}.`
     : `Tap an option, or write your own, to ${verb}.`;
 
   return (
-    <div className={`${cardClass} pop-in`}>
+    <div className={clarify ? "w-full min-w-0 border-t pt-4" : `${cardClass} pop-in`}>
       <p className="text-sm font-medium text-amber-300/90">
-        {stepped ? `${total} quick questions from ${asker}` : `Quick question from ${asker}`}
+        {clarify ? `From ${asker}` : stepped ? `${total} quick questions from ${asker}` : `Quick question from ${asker}`}
       </p>
       {stepped && context && <p className="mt-1.5 text-sm text-white/60">{context}</p>}
 

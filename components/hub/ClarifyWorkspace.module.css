@@ -96,3 +96,92 @@
   .brand { font-size: 19px; }
   .nav button { padding-inline: 6px; }
 }
+
+/* The signed-in panels share the paper workspace. Their controls retain their
+   existing handlers, while the form and list structure follows the workspace. */
+.panel { min-width: 0; padding-block: 24px; color: #211641; overflow-wrap: anywhere; }
+.panel[hidden] { display: none; }
+.panel section, .panel form { min-width: 0; }
+.panel h1 { font-size: 24px; line-height: 1.2; letter-spacing: -.025em; }
+.panel h2 { font-size: 18px; line-height: 1.25; }
+.panel :is(section, form)[class*="rounded-3xl"],
+.panel :is(section, form)[class*="border-white"] {
+  border: 0; border-top: 1px solid var(--line); padding: 20px 0; border-radius: 0;
+}
+.panel :is(ul, ol) > li { min-width: 0; }
+.panel :is(ul, ol) > li > button[aria-expanded] { border-radius: 0; }
+.panel :is(li, ul)[class*="rounded-2xl"][class*="border"] {
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+}
+.panel :global(.glow-card) { box-shadow: none; }
+.panel :global(.glow-card)::before, .panel :global(.glow-card)::after { display: none; }
+.panel :is([class*="bg-black"], [class*="bg-white/"], [class*="bg-amber-"], [class*="bg-emerald-"], [class*="bg-sky-"], [class*="bg-heat"], [class*="bg-[#141110"], [class*="bg-[#0f1613"]) { background: #f2edfa; }
+.panel :is([class*="border-white"], [class*="border-amber"], [class*="border-ember"], [class*="border-emerald"], [class*="border-sky"], [class*="border-heat"]) { border-color: var(--line); }
+.panel :is([class*="text-white"], [class*="text-amber"], [class*="text-emerald"], [class*="text-sky"], [class*="text-heat"], [class*="text-black"]) { color: #43375b; }
+.panel [class*="text-red-"], .panel [role="alert"] { color: #831a35; }
+.panel [role="alert"] { border-color: #b78188; background: #faedf0; }
+.panel :is(input, textarea, select) { color: #211641; max-width: 100%; }
+.panel :is(input, textarea)::placeholder { color: #625675; opacity: 1; }
+.panel :is(input, textarea):focus-visible { outline-offset: 1px; }
+.panel :is([role="radio"], button[aria-pressed], button[role="switch"])[aria-checked="true"],
+.panel button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #5745b7; background: #e8dffa; color: #29196a; }
+.panel :is(button, a):hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.panel :is(button, a)[class*="bg-fire"], .panel button[class*="bg-amber-300"][class*="font-semibold"]:not([role="radio"]) {
+  background: var(--accent); color: #fff; box-shadow: none;
+}
+.panel :is([class*="text-fire"], [class*="text-heat"]) { color: var(--accent); background: none; -webkit-text-fill-color: currentColor; }
+.panel button:is([class*="px-6"], [class*="px-7"]) { padding-inline: 14px; }
+.panel label, .panel [role="group"] { min-width: 0; }
+.panel [class*="placeholder-white"]::placeholder { color: #625675; }
+.panel [class*="truncate"] { white-space: normal; overflow-wrap: anywhere; }
+.panel [class*="shadow-"] { box-shadow: none; }
+.panel :where(button, a)[class*="rounded-full"] { border-radius: 9px; }
+.panel pre { max-width: 100%; }
+.panel details > summary { padding-block: 8px; color: var(--accent); font-weight: 700; cursor: pointer; }
+.panel :global(.pop-in) { animation: none; }
+.panel :global(.pulse-amber) { animation: none; background: #706097; }
+.panel [role="radio"], .panel [role="checkbox"] { text-align: start; }
+.panel [class*="justify-between"] { min-width: 0; }
+.panel > :first-child:not(section):not(form) { margin-top: 0; }
+
+.shareCard {
+  container-type: inline-size;
+  color: #211641;
+  background: #fcfaf1;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.shareHeading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.detail .shareHeading h2, .shareHeading h2 { font-size: 19px; margin: 0; line-height: 1.2; font-weight: 800; }
+.shareQuestion { font-weight: 750; margin: 5px 0; }
+.shareInstructions { color: #554c67; font-size: 14px; }
+.shareMessage { margin: 12px 0; padding: 13px; border-radius: 10px; background: #eee8fa; white-space: pre-wrap; }
+.shareMessage span { color: #362790; overflow-wrap: anywhere; }
+.shareTone { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: #554c67; font-size: 13px; margin-bottom: 12px; }
+.shareTone button { color: #37295a !important; background: #eee8fa !important; }
+.shareTone button[aria-pressed="true"] { background: #d9ccf7 !important; }
+.shareGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.shareGrid :is(button, a) {
+  display: flex; justify-content: center; align-items: center; text-align: center; white-space: normal;
+  overflow-wrap: normal; min-height: 44px; border: 1px solid #b9aed1; border-radius: 8px;
+  padding: 8px 10px; font-size: 14px; color: #30208a; font-weight: 700; cursor: pointer;
+}
+.shareGrid .primary { color: white; border-color: var(--accent); }
+.shareGrid :is(button, a):hover:not(.primary) { background: #ece4f8; }
+@container (min-width: 300px) { .shareGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+@media (max-width: 480px) {
+  .panel :is(li, section, form) [class*="basis-56"] { flex-basis: 100%; }
+  .panel button[aria-expanded] span[class*="items-start"] { flex-wrap: wrap; }
+  .panel [role="group"][class*="rounded-full"] { flex-wrap: wrap; }
+}
+.panel > div > section[aria-labelledby] { background: transparent; }
+.panel button[role="switch"][aria-checked="true"] { background: #573bc8; }
+.shareTone button { box-shadow: none; }
+.shareTone button[aria-checked="true"] { background: #d9ccf7 !important; }
+.browserAlerts { padding-bottom: 18px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+.browserAlerts p { color: var(--muted); margin-top: 4px; }
+
+.actions .shareCard { border: 0; padding-top: 0; }
