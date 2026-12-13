@@ -36,6 +36,7 @@ function historyFor(buddy: Buddy, grills: Grill[], userId: string): Grill[] {
 }
 
 type Props = {
+  clarify?: boolean;
   sb: Sb;
   state: BuddiesState;
   grills: Grill[];
@@ -48,7 +49,7 @@ type Props = {
   onOpenInbox: () => void;
 };
 
-export default function BuddiesPanel({ sb, state, grills, userId, busy, addSignal, onGrill, onFollowUp, onOpenInbox }: Props) {
+export default function BuddiesPanel({ clarify, sb, state, grills, userId, busy, addSignal, onGrill, onFollowUp, onOpenInbox }: Props) {
   const { buddies } = state;
   const [adding, setAdding] = useState(false);
   const [f, setF] = useState(blank);
@@ -119,8 +120,8 @@ export default function BuddiesPanel({ sb, state, grills, userId, busy, addSigna
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Grilling Buddies</h1>
-          <p className="mt-0.5 text-sm text-white/50">People and bots you grill often. Connected buddies get your questions without a pasted link.</p>
+          <h1 className="text-xl font-semibold">{clarify ? "Your contacts" : "Grilling Buddies"}</h1>
+          <p className="mt-0.5 text-sm text-white/50">{clarify ? "People and bots who can receive your questions without a pasted link." : "People and bots you grill often. Connected buddies get your questions without a pasted link."}</p>
         </div>
         {!showForm && (
           <button type="button" onClick={() => { setAdding(true); requestAnimationFrame(() => nameInput.current?.focus()); }} className={amberBtn}>
@@ -156,7 +157,7 @@ export default function BuddiesPanel({ sb, state, grills, userId, busy, addSigna
           <div>
             <span className={label}>Channel</span>
             <Segmented label="Channel type" size="md" value={f.channel} onChange={(channel) => { setErr(""); setF({ ...f, channel }); }} disabled={saving} options={CHANNELS.map(({ id, label: text }) => ({ id, label: text }))} />
-            <p className="mt-2 px-1 text-xs text-white/45">{CHANNELS.find((c) => c.id === f.channel)?.help}</p>
+            <p className="mt-2 px-1 text-xs text-white/45">{clarify && f.channel === "account" ? "They answer in their inbox. If they have not signed up yet, they get an email with the answer link." : CHANNELS.find((c) => c.id === f.channel)?.help}</p>
           </div>
 
           {f.channel === "account" && (
@@ -217,7 +218,7 @@ export default function BuddiesPanel({ sb, state, grills, userId, busy, addSigna
                       </span>
                     </button>
                     <div className="flex shrink-0 items-center gap-2">
-                      <button type="button" onClick={() => onGrill(b)} disabled={busy} className={amberBtn}>Grill {b.display_name}</button>
+                      <button type="button" onClick={() => onGrill(b)} disabled={busy} className={amberBtn}>{clarify ? "Ask" : "Grill"} {b.display_name}</button>
                       {confirmId === b.id ? (
                         <>
                           <button type="button" onClick={() => void remove(b)} disabled={!!removing} className={`${pill} border-red-400/40 text-red-200 hover:bg-red-400/10`}>{removing === b.id ? "Deleting…" : "Yes, delete"}</button>

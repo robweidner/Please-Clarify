@@ -8,6 +8,7 @@ import type { Sb } from "@/components/hub/api";
 import { badge, badgeTone } from "@/components/hub/ui";
 
 type Props = {
+  clarify?: boolean;
   sb: Sb;
   // Incoming grills, already sorted: waiting first, then settled.
   grills: Grill[];
@@ -27,7 +28,7 @@ function StatePill({ grill }: { grill: Grill }) {
 
 // Grills waiting on the signed-in user. A pending one opens into the same stepped card the answer
 // page uses, and the answer goes to POST /api/answer with the user's own session. No link needed.
-export default function InboxPanel({ sb, grills, me, loaded, onAnswered, onRefresh }: Props) {
+export default function InboxPanel({ clarify, sb, grills, me, loaded, onAnswered, onRefresh }: Props) {
   // undefined: nothing chosen yet, so the first waiting grill is open. null: the person closed it.
   const [open, setOpen] = useState<string | null | undefined>(undefined);
   const [sending, setSending] = useState("");
@@ -87,7 +88,7 @@ export default function InboxPanel({ sb, grills, me, loaded, onAnswered, onRefre
       <div className="rounded-3xl border border-dashed border-white/15 bg-white/[0.02] px-6 py-12 text-center">
         <p aria-hidden className="text-3xl">📥</p>
         <p className="mt-3 text-base font-semibold text-white/85">{loaded ? "Nothing is waiting on you" : "Loading your inbox…"}</p>
-        {loaded && <p className="mx-auto mt-1.5 max-w-sm text-sm text-white/45">When someone grills your account, the question lands here and you answer it in one tap. No link to hunt for.</p>}
+        {loaded && <p className="mx-auto mt-1.5 max-w-sm text-sm text-white/45">{clarify ? "Questions sent to your account appear here." : "When someone grills your account, the question lands here and you answer it in one tap. No link to hunt for."}</p>}
       </div>
     );
 

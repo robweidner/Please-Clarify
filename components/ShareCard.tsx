@@ -30,12 +30,13 @@ const action = "inline-flex min-h-12 flex-1 items-center justify-center gap-2 ro
 const secondary = `${action} basis-[40%] border border-white/15 bg-white/[0.05] text-white/90 hover:border-white/30 hover:bg-white/10 sm:basis-0`;
 
 type Props = {
+  clarify?: boolean;
   onFollowUp: () => void; busy: boolean;
   grill: Grill; link?: string; meta: ShareMeta; canShare: boolean; copied: string; unsaved: boolean;
   onCopy: (key: string, text: string) => void; onShare: (text: string) => void; onTone: (tone: Tone) => void; onClose: () => void;
 };
 
-export default function ShareCard({ grill, link, meta, canShare, copied, unsaved, onFollowUp, busy, onCopy, onShare, onTone, onClose }: Props) {
+export default function ShareCard({ clarify, grill, link, meta, canShare, copied, unsaved, onFollowUp, busy, onCopy, onShare, onTone, onClose }: Props) {
   const state = stateOf(grill);
   const box = useRef<HTMLElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
@@ -104,7 +105,7 @@ export default function ShareCard({ grill, link, meta, canShare, copied, unsaved
           )}
           <p className="mt-2 text-sm text-white/60">
             {delivered || inbox
-              ? `Already on its way to ${who}${inbox ? ", waiting in their Grill Them Inbox" : ""}. The link below is a backup you can paste anywhere.`
+              ? `Already on its way to ${who}${inbox ? (clarify ? ", waiting in their inbox" : ", waiting in their Grill Them Inbox") : ""}. The link below is a backup you can paste anywhere.`
               : `Paste this anywhere you already talk to ${who}. One tap to answer, no sign-in.`}
           </p>
           <MessageBubble className="mt-4" lead={shareLead(parts)} link={link} />

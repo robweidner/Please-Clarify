@@ -18,7 +18,7 @@ function notifyIncoming(g: Grill): void {
 
 // Every grill the signed-in user can see: the ones they sent (Outbox) and the ones sent to them (Inbox).
 // One list, kept fresh by Supabase Realtime plus a poll loop, with the "answered" moment detected here.
-export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) => void) {
+export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) => void, clarify = false, loadReplies?: () => Promise<void>) {
   const [live, setLive] = useState(false);
   const [grills, setGrills] = useState<Grill[]>([]);
   const [loadErr, setLoadErr] = useState("");
@@ -42,12 +42,13 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
     let rows: Grill[];
     try {
       // RLS already limits rows to these two cases. The explicit filter keeps the query on its indexes.
-      const query = () => sb
-        .from("grills")
-        .select(GRILL_COLUMNS)
-        .or(`asker_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false });
+      const query = () => {
+        const owned = sb.from("grills")
+          .select(clarify ? `${GRILL_COLUMNS},brand_variant` : GRILL_COLUMNS)
+          .or(`asker_user_id.eq.${userId},recipient_user_id.eq.${userId}`);
+        return (clarify ? owned.eq("brand_variant", "please-clarify") : owned)
+          .order("created_at", { ascending: false }).order("id", { ascending: false });
+      };
       const { data, error } = await query().limit(PAGE);
       if (mine !== ticket.current) return; // a newer request owns the list now
       if (error || !data) { setLoadErr(error?.message || "Could not load your grills."); return; }
@@ -71,6 +72,10 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
       if (mine === ticket.current) setLoadErr("Could not reach the server.");
       return;
     }
+    if (clarify) {
+      rows = rows.filter((g) => g.brand_variant === "please-clarify" &&
+        (g.asker_user_id === userId || g.recipient_user_id === userId));
+    }
     setLoadErr("");
     setReady(true);
     const prev = seen.current;
@@ -91,7 +96,7 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
     setUnseen((n) => n + answered.length);
     playChime();
     for (const g of answered) notifyAnswered(`${g.recipient || "Your friend"} answered “${g.question}”: ${g.answer ?? ""}`, g.id);
-  }, [sb, userId]);
+  }, [sb, userId, clarify]);
 
   // Supabase Realtime: any change to a grill I sent or a grill sent to me restarts the poll at once.
   useEffect(() => {
@@ -122,7 +127,7 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
       running = true;
       clearTimeout(timer);
       const started = Date.now();
-      await load();
+      await Promise.all([load(), loadReplies?.()]);
       running = false;
       if (stopped) return;
       if (again) { again = false; void tick(); return; }
@@ -144,7 +149,7 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [load]);
+  }, [load, loadReplies]);
 
   // "(1) Answered! — Grill Them" in the tab until the banner is dismissed or the window is looked at again.
   useEffect(() => {
@@ -153,8 +158,8 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
     return () => { document.title = base; };
   }, []);
   useEffect(() => {
-    document.title = unseen > 0 ? `(${unseen}) Answered! — Grill Them` : baseTitle.current;
-  }, [unseen]);
+    document.title = unseen > 0 ? `(${unseen}) Answered! — ${clarify ? "Please Clarify" : "Grill Them"}` : baseTitle.current;
+  }, [unseen, clarify]);
   useEffect(() => {
     const looked = () => { if (document.visibilityState === "visible") setUnseen(0); };
     window.addEventListener("focus", looked);

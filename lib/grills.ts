@@ -9,6 +9,7 @@ export type Grill = {
   questions?: QuestionSpec[] | null; answers?: AnswersMap | null;
   parent_grill_id?: string | null; buddy_id?: string | null;
   asker_user_id?: string | null; recipient_user_id?: string | null; source?: string | null;
+  brand_variant?: "grill-them" | "please-clarify";
 };
 
 export const GRILL_COLUMNS =

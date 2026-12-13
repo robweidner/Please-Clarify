@@ -70,9 +70,9 @@ function Toggle({ checked, onChange, disabled, title, hint }: { checked: boolean
   );
 }
 
-type Props = { sb: Sb; userEmail: string; copied: string; onCopy: (key: string, text: string) => void };
+type Props = { clarify?: boolean; sb: Sb; userEmail: string; copied: string; onCopy: (key: string, text: string) => void };
 
-export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
+export default function ConnectPanel({ clarify, sb, userEmail, copied, onCopy }: Props) {
   // API keys
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
   const [keysErr, setKeysErr] = useState("");
@@ -166,7 +166,7 @@ export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
 
       <section aria-labelledby="keys-title" className={panel}>
         <h2 id="keys-title" className="text-base font-semibold">Personal API keys</h2>
-        <p className="mt-1 text-sm text-white/50">A key lets an agent grill people as you. Its grills land in your Outbox and can reach your buddies.</p>
+        <p className="mt-1 text-sm text-white/50">{clarify ? "A key lets an agent ask questions on your behalf." : "A key lets an agent grill people as you. Its grills land in your Outbox and can reach your buddies."}</p>
 
         <form onSubmit={createKey} className="mt-4 flex flex-wrap items-end gap-2">
           <label className="min-w-0 flex-1 basis-56">
@@ -235,7 +235,7 @@ export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
             options={[{ id: "claude", label: "Claude Code" }, { id: "grok", label: "Grok Bot" }, { id: "codex", label: "Codex / Cursor" }]}
           />
         </div>
-        <p className="mt-2 text-sm text-white/50">{setup.intro}</p>
+        <p className="mt-2 text-sm text-white/50">{clarify ? "The shared MCP service supports agent setup. Questions sent through it do not appear in Please Clarify." : setup.intro}</p>
         <div className="mt-4 space-y-4">
           {setup.steps.map((s, i) => (
             <div key={s.title}>
@@ -249,7 +249,7 @@ export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
           ))}
         </div>
         <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white/55">
-          Replace <code className="font-mono text-amber-200">{KEY_PLACEHOLDER}</code> with your key. Then teach the agent how to ask well with the skill at <code className="font-mono text-white/80">{setup.skill}</code> in the Grill Them repo.
+          Replace <code className="font-mono text-amber-200">{KEY_PLACEHOLDER}</code> with your key. Then teach the agent how to ask well with the skill at <code className="font-mono text-white/80">{setup.skill}</code> {clarify ? "in the project repository." : "in the Grill Them repo."}
         </p>
       </section>
 
@@ -262,8 +262,8 @@ export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
             : <p className="mt-4 text-sm text-white/40">Loading your email settings…</p>
         ) : (
           <form onSubmit={savePrefs} className="mt-4 space-y-3">
-            <Toggle checked={prefs.email_on_answer} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_answer: v }); }} title="Email me when someone answers my grill" hint="One email per answer, with the answer inside." />
-            <Toggle checked={prefs.email_on_incoming} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_incoming: v }); }} title="Email me when someone grills me" hint="One email per incoming grill, with a link to answer." />
+            <Toggle checked={prefs.email_on_answer} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_answer: v }); }} title={clarify ? "Email me when someone answers my question" : "Email me when someone answers my grill"} hint="One email per answer, with the answer inside." />
+            <Toggle checked={prefs.email_on_incoming} disabled={saving} onChange={(v) => { setPrefsNote(""); setPrefs({ ...prefs, email_on_incoming: v }); }} title={clarify ? "Email me when someone asks me a question" : "Email me when someone grills me"} hint={clarify ? "One email per incoming question, with a link to answer." : "One email per incoming grill, with a link to answer."} />
             <label className="block pt-1">
               <span className={label}>Send them to <span className="normal-case tracking-normal text-white/35">(optional)</span></span>
               <input className={input} type="email" inputMode="email" autoComplete="email" placeholder={userEmail || "you@example.com"} value={prefs.notify_email ?? ""} onChange={(e) => { setPrefsNote(""); setPrefs({ ...prefs, notify_email: e.target.value }); }} maxLength={254} disabled={saving} />

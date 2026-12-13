@@ -103,6 +103,7 @@ function QuestionEditor({ q, index, solo, busy, promptRef, onChange, onRemove }:
 }
 
 type Props = {
+  clarify?: boolean;
   sb: Sb;
   form: Form;
   setForm: React.Dispatch<React.SetStateAction<Form>>;
@@ -115,7 +116,7 @@ type Props = {
   onAddBuddy: () => void;
 };
 
-export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err, questionRef, onSubmit, onClearErr, onAddBuddy }: Props) {
+export default function GrillBuilder({ clarify, sb, form: f, setForm, buddies, busy, err, questionRef, onSubmit, onClearErr, onAddBuddy }: Props) {
   const [goal, setGoal] = useState("");
   const [size, setSize] = useState<Size>("1");
   const [drafting, setDrafting] = useState(false);
@@ -214,11 +215,11 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
         </div>
       </div>
 
-      <section aria-label="Build your grill" className="glow-card rounded-3xl border border-white/10 bg-[#141110]/90 p-5 sm:p-6">
+      <section aria-label={clarify ? "Write a question" : "Build your grill"} className="glow-card rounded-3xl border border-white/10 bg-[#141110]/90 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold">Build your grill</h1>
+          <h1 className="text-xl font-semibold">{clarify ? "Write a question" : "Build your grill"}</h1>
           <Segmented
-            label="Grill size"
+            label={clarify ? "Number of questions" : "Grill size"}
             value={solo ? "quick" : "extensive"}
             onChange={setMode}
             disabled={busy}
@@ -315,8 +316,8 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 px-1 text-xs" role="group" aria-label="Grilling Buddies">
-            <span className="text-white/50">Grilling Buddies</span>
+          <div className="flex flex-wrap items-center gap-2 px-1 text-xs" role="group" aria-label={clarify ? "Contacts" : "Grilling Buddies"}>
+            <span className="text-white/50">{clarify ? "Contacts" : "Grilling Buddies"}</span>
             {buddies.state === "loading" && <span className="text-white/35">Loading…</span>}
             {buddies.state === "error" && (
               <button type="button" onClick={() => void buddies.reload()} className="rounded-full border border-red-400/30 px-2.5 py-1 text-red-200 transition hover:bg-red-400/10">Couldn&apos;t load. Retry</button>
@@ -352,7 +353,7 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
           {active && (
             <p className="-mt-1 px-1 text-xs text-white/45">
               {buddyBadge(active).delivers === "bot" ? `Goes straight to ${active.display_name}'s bot. You also get a link as a backup.`
-                : buddyBadge(active).delivers === "inbox" ? `Lands in ${active.display_name}'s Grill Them Inbox, with an email heads-up. You also get a link.`
+                : buddyBadge(active).delivers === "inbox" ? `Lands in ${active.display_name}'s ${clarify ? "inbox" : "Grill Them Inbox"}, with an email heads-up. You also get a link.`
                 : buddyBadge(active).delivers === "email" ? `${active.display_name} gets an email with the answer link. You also get the link to share.`
                 : `You get a private answer link to send to ${active.display_name}.`}
             </p>
@@ -394,7 +395,7 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
           {err && <p className={errorBox} role="alert">{err}</p>}
           <div className="flex items-center gap-3">
             <button disabled={busy} className="bg-fire rounded-full px-7 py-3 text-sm font-semibold text-white shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-wait disabled:opacity-50">
-              {busy ? "Creating…" : f.parent ? "Send follow-up" : solo ? "Grill them" : `Grill them · ${f.questions.length} questions`}
+              {busy ? "Creating…" : f.parent ? "Send follow-up" : clarify ? "Create answer link" : solo ? "Grill them" : `Grill them · ${f.questions.length} questions`}
             </button>
             {isDirty(f) && !busy && (
               <button type="button" onClick={() => { onClearErr(); stash.current = null; setGoal(""); setDraftErr(""); setForm(blankForm(f.tone)); }} className="rounded-full px-3 py-2 text-sm text-white/45 transition hover:text-white">Clear</button>
