@@ -19,6 +19,12 @@ export async function proxy(request: NextRequest) {
   }
   const host = headers.get("host");
 
+  if (pathname === "/app" || pathname.startsWith("/a/")) {
+    // These pages use the host for their initial branding.
+    headers.delete("x-brand-variant");
+    return NextResponse.next({ request: { headers } });
+  }
+
   if (pathname === "/clarify") {
     // On pleaseclarify.com the page has one address: the home page. grillthem.app follows the switch.
     const destination = clarifyRedirect(host, search);
@@ -32,4 +38,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/", "/clarify/:path*", "/api/grill", "/api/mcp"] };
+export const config = { matcher: ["/", "/clarify/:path*", "/app", "/a/:id", "/a/review/:state", "/api/grill", "/api/mcp"] };

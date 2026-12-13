@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import type { AnswerEntry, AnswersMap, QuestionSpec } from "@/lib/core/types";
 import { hasAnswer, summarizeAnswers } from "@/lib/core/types";
 import type { GrillSubmission } from "@/components/SteppedGrill";
-import { SendError, cardClass, fieldClass, focusRing, labelClass, primaryBase, primaryOn, type SettledEntry } from "./ui";
+import { CLARIFY_LOOK, SendError, type FormLook, type SettledEntry } from "./ui";
 
-// The Please Clarify question card: one question, or several shown one at a time with Back and Next.
+// The question card: one question, or several shown one at a time with Back and Next.
+// Please Clarify draws it in its own look. An answer link with no known brand passes a plain look.
 
 export type ClarifySubmission = GrillSubmission & { entries: SettledEntry[] };
 
@@ -45,9 +46,9 @@ export function toSettled(q: QuestionSpec, d: Draft, withPrompt: boolean): Settl
   return { ...(withPrompt ? { prompt: q.prompt } : {}), answer, ...(note ? { note } : {}) };
 }
 
-function Ring({ on }: { on: boolean }) {
+function Ring({ on, look }: { on: boolean; look: FormLook }) {
   return (
-    <span aria-hidden="true" className={`grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-[1.5px] ${on ? "border-[rgba(255,253,248,0.75)]" : "border-[#8F8572]"}`}>
+    <span aria-hidden="true" className={`grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-[1.5px] ${on ? look.option.ringOn : look.option.ringOff}`}>
       {on && (
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 13l4 4L19 7" /></svg>
       )}
@@ -55,37 +56,35 @@ function Ring({ on }: { on: boolean }) {
   );
 }
 
-function Option({ on, label, description, recommended, other = false, disabled, onClick }: {
-  on: boolean; label: string; description?: string; recommended?: boolean; other?: boolean; disabled: boolean; onClick: () => void;
+function Option({ on, label, description, recommended, other = false, disabled, look, onClick }: {
+  on: boolean; label: string; description?: string; recommended?: boolean; other?: boolean; disabled: boolean; look: FormLook; onClick: () => void;
 }) {
-  const tone = on ? "border-sage bg-sage text-card"
-    : other ? "border-dashed border-[#B8AB92] bg-card text-walnut hover:border-sage"
-    : "border-hairline bg-card text-ink hover:border-[#B8AB92]";
+  const tone = on ? look.option.on : other ? look.option.other : look.option.off;
   return (
     <button
       type="button"
       aria-pressed={on}
       disabled={disabled}
       onClick={onClick}
-      className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-base leading-[22px] transition-colors disabled:cursor-not-allowed ${on && other ? "border-dashed" : ""} ${tone} ${focusRing}`}
+      className={`flex min-h-[52px] w-full items-center justify-between gap-3 ${look.option.shape} border px-4 py-3 text-left text-base leading-[22px] transition-colors disabled:cursor-not-allowed ${on && other ? "border-dashed" : ""} ${tone} ${look.focus}`}
     >
       {description || recommended ? (
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">
             <span className="[overflow-wrap:anywhere]">{label}</span>
-            {recommended && <span className="rounded-full bg-[#F3E7D3] px-2 py-px text-xs font-medium leading-[18px] text-ochre-deep">Recommended</span>}
+            {recommended && <span className={look.option.badge}>Recommended</span>}
           </span>
-          {description && <span className={`text-sm leading-5 [overflow-wrap:anywhere] ${on ? "text-[#DCE6E1]" : "text-walnut"}`}>{description}</span>}
+          {description && <span className={`text-sm leading-5 [overflow-wrap:anywhere] ${on ? look.option.descriptionOn : look.quiet}`}>{description}</span>}
         </span>
       ) : (
         <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
       )}
-      <Ring on={on} />
+      <Ring on={on} look={look} />
     </button>
   );
 }
 
-export default function QuestionForm({ sender, context, questions, withNote, sending = false, error = "", focusFirst = false, onSubmit }: {
+export default function QuestionForm({ sender, context, questions, withNote, sending = false, error = "", focusFirst = false, look = CLARIFY_LOOK, onSubmit }: {
   sender: string;
   context?: string | null;
   questions: QuestionSpec[];
@@ -95,6 +94,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   error?: string;
   // Focus the question when the card appears, as when the sample shows another question.
   focusFirst?: boolean;
+  look?: FormLook;
   onSubmit: (submission: ClarifySubmission) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -182,26 +182,26 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   const sendLabel = several ? "Send answers" : "Send answer";
 
   return (
-    <div className={`${cardClass} p-6`}>
-      <p className="m-0 text-sm leading-5 text-walnut">{sender}</p>
-      {several && context && <p className="mt-0.5 text-sm leading-5 text-walnut">{context}</p>}
+    <div className={look.card}>
+      <p className={`m-0 text-sm leading-5 ${look.quiet}`}>{sender}</p>
+      {several && context && <p className={`mt-0.5 text-sm leading-5 ${look.quiet}`}>{context}</p>}
       {several && (
         <>
           <p className="mt-[18px] text-[13px] font-medium leading-[18px]" aria-live="polite">Question {index + 1} of {total}</p>
           <div aria-hidden="true" className="mt-2 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${total}, minmax(0, 1fr))` }}>
             {questions.map((item, i) => (
-              <span key={item.id} className={`h-1 rounded-full ${i === index ? "bg-sage" : i < index ? "bg-[#9FB5AC]" : "bg-hairline"}`} />
+              <span key={item.id} className={`h-1 rounded-full ${i === index ? look.step.on : i < index ? look.step.done : look.step.todo}`} />
             ))}
           </div>
         </>
       )}
 
       <div key={q.id} className={moved ? "pop-in flex flex-col" : "flex flex-col"}>
-        <h1 id={headingId} ref={heading} tabIndex={-1} className={`${several ? "mt-[18px]" : "mt-2.5"} font-display text-[27px] font-normal leading-8 tracking-[-0.2px] [overflow-wrap:anywhere] outline-none`}>
+        <h1 id={headingId} ref={heading} tabIndex={-1} className={`${several ? "mt-[18px]" : "mt-2.5"} ${look.heading} [overflow-wrap:anywhere] outline-none`}>
           {q.prompt}
         </h1>
-        {!several && context && <p className="mt-2 text-[15px] leading-[22px] text-walnut">{context}</p>}
-        {q.multiSelect && hasOptions && <p className="mt-2 text-sm leading-5 text-walnut">Pick every one that fits.</p>}
+        {!several && context && <p className={`mt-2 text-[15px] leading-[22px] ${look.quiet}`}>{context}</p>}
+        {q.multiSelect && hasOptions && <p className={`mt-2 text-sm leading-5 ${look.quiet}`}>Pick every one that fits.</p>}
 
         {hasOptions && (
           <div role="group" aria-labelledby={headingId} className="mt-[22px] flex flex-col gap-2.5">
@@ -213,10 +213,11 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
                 description={o.description}
                 recommended={o.recommended}
                 disabled={sending}
+                look={look}
                 onClick={() => pick(o.label)}
               />
             ))}
-            {q.allowOther && <Option on={draft.other} label={OTHER} other disabled={sending} onClick={pickOther} />}
+            {q.allowOther && <Option on={draft.other} label={OTHER} other disabled={sending} look={look} onClick={pickOther} />}
           </div>
         )}
 
@@ -229,7 +230,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
             aria-controls={draft.other ? `own-${index}` : undefined}
             disabled={sending}
             onClick={draft.other ? () => patch({ other: false }) : pickOther}
-            className={`mt-3 inline-flex min-h-11 items-center self-start rounded-md px-1 text-[15px] font-medium text-sage underline underline-offset-4 transition hover:text-[#1F4539] disabled:cursor-not-allowed ${focusRing} focus-visible:outline-solid`}
+            className={`mt-3 inline-flex min-h-11 items-center self-start rounded-md px-1 text-[15px] font-medium ${look.link} underline underline-offset-4 transition ${look.linkHover} disabled:cursor-not-allowed ${look.focus} focus-visible:outline-solid`}
           >
             Write my own answer
           </button>
@@ -237,7 +238,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
 
         {showOwn && (
           <>
-            <label htmlFor={`own-${index}`} className={`${labelClass} mt-4`}>In your own words</label>
+            <label htmlFor={`own-${index}`} className={`${look.label} mt-4`}>In your own words</label>
             <textarea
               id={`own-${index}`}
               ref={ownField}
@@ -247,7 +248,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
               disabled={sending}
               onChange={(e) => patch({ own: e.target.value })}
               placeholder="Type a short reply"
-              className={`${fieldClass} resize-none py-3 leading-[22px]`}
+              className={`${look.field} resize-none py-3 leading-[22px]`}
             />
           </>
         )}
@@ -257,7 +258,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
             type="button"
             disabled={sending}
             onClick={() => { patch({ noteOpen: true }); setFocusField("note"); }}
-            className={`mt-2.5 min-h-11 self-start rounded px-1 text-[15px] font-medium text-sage underline underline-offset-4 hover:text-[#1F4539] ${focusRing}`}
+            className={`mt-2.5 min-h-11 self-start rounded px-1 text-[15px] font-medium ${look.link} underline underline-offset-4 ${look.linkHover} ${look.focus}`}
           >
             Add a note
           </button>
@@ -265,7 +266,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
 
         {showNote && (
           <>
-            <label htmlFor={`note-${index}`} className={`${labelClass} mt-4`}>Add a note (optional)</label>
+            <label htmlFor={`note-${index}`} className={`${look.label} mt-4`}>Add a note (optional)</label>
             <textarea
               id={`note-${index}`}
               ref={noteField}
@@ -274,7 +275,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
               value={draft.note}
               disabled={sending}
               onChange={(e) => patch({ note: e.target.value })}
-              className={`${fieldClass} resize-none py-3 leading-[22px]`}
+              className={`${look.field} resize-none py-3 leading-[22px]`}
             />
           </>
         )}
@@ -282,7 +283,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
 
       {last && (
         <>
-          <label htmlFor="answer-name" className={`${labelClass} mt-4`}>Your name (optional)</label>
+          <label htmlFor="answer-name" className={`${look.label} mt-4`}>Your name (optional)</label>
           <input
             id="answer-name"
             type="text"
@@ -291,16 +292,16 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
             value={name}
             disabled={sending}
             onChange={(e) => setName(e.target.value)}
-            className={`${fieldClass} h-12`}
+            className={`${look.field} h-12`}
           />
         </>
       )}
 
-      {error && <SendError>{error}</SendError>}
+      {error && <SendError className={look.error}>{error}</SendError>}
 
       <div className="mt-4 flex gap-2.5">
         {several && index > 0 && (
-          <button type="button" onClick={() => go(index - 1)} disabled={sending} className={`h-14 rounded-full border border-[#D6CAB3] bg-card px-6 text-base font-medium text-ink transition hover:border-[#8F8572] ${focusRing}`}>
+          <button type="button" onClick={() => go(index - 1)} disabled={sending} className={`${look.back} ${look.focus}`}>
             Back
           </button>
         )}
@@ -310,13 +311,13 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
           aria-busy={sending}
           aria-describedby={!primaryReady && !sending ? hintId : undefined}
           onClick={last ? send : () => go(index + 1)}
-          className={`${primaryBase} flex-1 ${sending ? `${primaryOn} cursor-wait opacity-80` : primaryReady ? primaryOn : "cursor-not-allowed bg-[#EDE6D8] text-[#6B6257]"}`}
+          className={`${look.primary.base} flex-1 ${sending ? `${look.primary.on} cursor-wait opacity-80` : primaryReady ? look.primary.on : look.primary.off}`}
         >
           {sending ? "Sending…" : last ? sendLabel : "Next"}
         </button>
       </div>
       {!primaryReady && !sending && (
-        <p id={hintId} className="mt-2.5 text-center text-[13px] leading-[18px] text-walnut">{HINT}</p>
+        <p id={hintId} className={`mt-2.5 text-center text-[13px] leading-[18px] ${look.quiet}`}>{HINT}</p>
       )}
     </div>
   );

@@ -33,7 +33,7 @@ When an agent asks your human a question, Grill Them posts JSON to your bot's we
 | `context` | One line about why they ask. Can be null. |
 | `answer_token` | A one-time secret. It lets you post the answer. |
 | `answer_url` | Where to post the answer. |
-| `answer_page_url` | A web page with the same cards. Use it when you cannot show buttons. |
+| `answer_page_url` | A web page with the same cards. Use it when you cannot show buttons. Send it as it is. On the hosted service its host is `grillthem.app` or `pleaseclarify.com`. Its host can differ from the host of `answer_url`. |
 
 Paste this routine into your bot. It is the output of `grokInboundRoutine()` in `lib/core/adapters/grok-bot.ts`.
 
@@ -163,6 +163,8 @@ Content-Type: application/json
 For several questions, add `questions` in the format from the inbound table. Always send `question` too.
 
 The response has `answer_page_url`, `status_url` and `read_token`. It also has `answer_token`. That token is for the recipient. Do not use it yourself.
+
+`answer_page_url` is the answer link. Use it as it is. The service chooses its domain: on the hosted service, the link of a Please Clarify clarification is on `pleaseclarify.com`, and every other link is on `grillthem.app`. `answer_url` and `status_url` do not move.
 
 If your bot can use MCP servers, add `https://grillthem.app/api/mcp`. Then call `ask_for_clarification` in place of step 2 and `get_clarification` in place of step 4.
 

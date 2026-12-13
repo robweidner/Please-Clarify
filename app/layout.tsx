@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Inter, Newsreader } from "next/font/google";
-import { BRANDS } from "@/lib/cloud/brand";
+import { DocumentIconProvider, DocumentIcons } from "@/components/DocumentIcons";
+import { BRANDS, resolveBrand } from "@/lib/cloud/brand";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -21,10 +23,19 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#0b0a0a" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const requestHeaders = await headers();
+  const brand = requestHeaders.get("x-brand-variant") === "please-clarify"
+    ? "please-clarify"
+    : resolveBrand({ host: requestHeaders.get("host") });
+
+  // Emit these in the initial head even when Next streams the page metadata.
   return (
-    <html lang="en" className={`${inter.variable} ${newsreader.variable}`}>
-      <body className="font-sans antialiased">{children}</body>
-    </html>
+    <DocumentIconProvider>
+      <html lang="en" className={`${inter.variable} ${newsreader.variable}`}>
+        <head><DocumentIcons pageBrand={brand} /></head>
+        <body className="font-sans antialiased">{children}</body>
+      </html>
+    </DocumentIconProvider>
   );
 }

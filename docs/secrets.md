@@ -19,7 +19,7 @@ This page holds names only. Do not put a value in this repository, in an issue o
 
 | Name | Read by | Kind | Recommended config | Use |
 | --- | --- | --- | --- | --- |
-| `BASE_URL` | Functions | public | `prd_supabase` | The address of your web app. The functions use it to build answer links. Set it for your own deployment. If it is not set, the functions use the address in the code. |
+| `BASE_URL` | Functions | public | `prd_supabase` | The address of your web app. The functions use it to build answer links. Set it for your own deployment. If it is not set, the functions use the address in the code. With your own address, every answer link is on that address. Only the hosted address has a second domain, for the answer links of Please Clarify. |
 | `CALLER_HASH_SECRET` | Functions | secret | `prd_supabase` | Required. The functions use it as the key for the hash of a caller address in the limits on creation. Without it, each create returns an error that names this secret. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 | `FORWARD_SECRET_PREVIOUS` | Functions | secret | `prd_supabase` | Leave it unset in normal operation. The procedure for a planned change of `FORWARD_SECRET` sets it for a short time. Do not set it when the old value is no longer secret. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 | `CREATE_LIMIT_ANONYMOUS`, `CREATE_LIMIT_ACCOUNT`, `CREATE_LIMIT_EMAIL` | Functions | public | `prd_supabase` | Optional. They are the three numbers for the limits on creation. The code has a default for each. |

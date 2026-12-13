@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { displayName } from "@/lib/supabase";
 import { normalizeQuestions } from "@/lib/core/types";
 import SignInButton from "@/components/SignInButton";
@@ -8,7 +8,8 @@ import SteppedGrill, { cardClass as card } from "@/components/SteppedGrill";
 import type { AnswerLink, SendError } from "./useAnswerLink";
 
 // The Grill Them answer page. Its markup, look and words must not change. tests/answer-page.test.tsx
-// compares it with a saved copy.
+// compares it with a saved copy. `focus` is true only after the visitor pressed "Try again": the screen
+// that then opens takes the focus, and a message gets the one attribute that lets it take it.
 
 const SEND_ERRORS: Record<Exclude<SendError, "">, string> = {
   server: "Something went wrong on our side. Your answer is still here, try again.",
@@ -17,10 +18,14 @@ const SEND_ERRORS: Record<Exclude<SendError, "">, string> = {
   network: "Couldn't reach the server. Check your connection and try again. Your answer is still here.",
 };
 
-function Message({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
+function Message({ title, body, action, focus = false }: { title: string; body?: string; action?: React.ReactNode; focus?: boolean }) {
+  const heading = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (focus) heading.current?.focus();
+  }, [focus]);
   return (
     <div className={card} role="status">
-      <p className="text-xl font-semibold leading-snug">{title}</p>
+      <p ref={heading} tabIndex={focus ? -1 : undefined} className={`text-xl font-semibold leading-snug${focus ? " outline-none" : ""}`}>{title}</p>
       {body && <p className="mt-2 text-white/60">{body}</p>}
       {action}
     </div>
@@ -64,7 +69,7 @@ function Done({ asker, answer }: { asker: string; answer: string }) {
   );
 }
 
-function AnswerForm({ link }: { link: AnswerLink }) {
+function AnswerForm({ link, focus }: { link: AnswerLink; focus: boolean }) {
   const { info, loadErr, load, state, sent, error } = link;
   const asker = displayName(info?.asker);
   const sending = state === "sending";
@@ -81,22 +86,22 @@ function AnswerForm({ link }: { link: AnswerLink }) {
     );
   if (!info) return <Skeleton />;
   if (state === "done") return <Done asker={asker} answer={sent} />;
-  if (info.status === "answered") return <Message title={`Already answered — ${asker} has your answer.`} body="Nothing more to do here." />;
-  if (info.status === "expired") return <Message title="This question has expired." body="No action needed." />;
+  if (info.status === "answered") return <Message title={`Already answered — ${asker} has your answer.`} body="Nothing more to do here." focus={focus} />;
+  if (info.status === "expired") return <Message title="This question has expired." body="No action needed." focus={focus} />;
   if (info.status !== "pending" || questions.length === 0)
-    return <Message title="This link is not valid." body="Check that you opened the full link." />;
+    return <Message title="This link is not valid." body="Check that you opened the full link." focus={focus} />;
 
-  return <SteppedGrill asker={asker} context={info.context} questions={questions} sending={sending} error={error ? SEND_ERRORS[error] : ""} onSubmit={link.submit} />;
+  return <SteppedGrill asker={asker} context={info.context} questions={questions} sending={sending} error={error ? SEND_ERRORS[error] : ""} focusFirst={focus} onSubmit={link.submit} />;
 }
 
-export default function GrillAnswer({ link }: { link: AnswerLink }) {
+export default function GrillAnswer({ link, focus = false }: { link: AnswerLink; focus?: boolean }) {
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center px-5 pb-28 pt-10">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[420px] overflow-hidden">
         <div className="absolute left-1/2 top-[-280px] h-[480px] w-[760px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.18),transparent)] blur-2xl" />
       </div>
       <div className="relative z-10 flex w-full justify-center">
-        <AnswerForm link={link} />
+        <AnswerForm link={link} focus={focus} />
       </div>
       <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#0b0a0a]/90 px-5 py-3 text-center text-xs text-white/55 backdrop-blur">
         This is one quick question. It never asks for passwords, codes, or payment.

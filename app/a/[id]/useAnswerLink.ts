@@ -1,29 +1,20 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import type { QuestionSpec } from "@/lib/core/types";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { GrillSubmission } from "@/components/SteppedGrill";
+import { hasCredentials, readReply, type Info, type Read } from "@/lib/answer-link";
 
-export type Info = {
-  request_id?: string;
-  status: "pending" | "answered" | "expired" | string;
-  asker?: string;
-  question?: string;
-  context?: string | null;
-  options?: string[] | null;
-  // Multi-question grills. A legacy grill has only question + options.
-  questions?: QuestionSpec[] | null;
-  expires_at?: string;
-  // The brand the Clarification was created under. The status API sends it only while it is waiting.
-  brand_variant?: string;
-  error?: string;
-};
+export type { Info };
 
 // Why an answer did not send. Each brand turns this into its own words.
 export type SendError = "" | "server" | "invalid" | "rejected" | "network";
 
 export type AnswerLink = {
+  // The valid reply for this link. Null while the link loads, when the read failed and when it is unavailable.
   info: Info | null;
+  // The read did not work. `load` tries it again.
   loadErr: boolean;
+  // The link cannot be opened: no token, a wrong token or no record. The page does not say which.
+  unavailable: boolean;
   load: () => void;
   state: "idle" | "sending" | "done";
   sent: string;
@@ -31,29 +22,38 @@ export type AnswerLink = {
   submit: (submission: GrillSubmission) => Promise<boolean>;
 };
 
-// Loads one answer link and sends its answer. Both brands' answer pages share this, so they behave the same.
+// Loads one answer link and sends its answer. Every look of the answer page shares this, so they behave the same.
 export function useAnswerLink(id: string, t: string): AnswerLink {
-  const [info, setInfo] = useState<Info | null>(null);
-  const [loadErr, setLoadErr] = useState(false);
+  // Null means that the read is in progress. A link with no token is unavailable from the first paint.
+  const [read, setRead] = useState<Read | null>(() => (hasCredentials(id, t) ? null : { kind: "unavailable" }));
   const [state, setState] = useState<"idle" | "sending" | "done">("idle");
   const [sent, setSent] = useState("");
   const [error, setError] = useState<SendError>("");
+  // The number of the latest read. A reply to an older read, or to a link the page has left, is dropped.
+  const turn = useRef(0);
 
   const load = useCallback(async () => {
-    setLoadErr(false); setInfo(null);
+    const mine = ++turn.current;
+    if (!hasCredentials(id, t)) { setRead({ kind: "unavailable" }); return; }
+    setRead(null);
+    let next: Read;
     try {
       const r = await fetch(`/api/status?id=${encodeURIComponent(id)}&t=${encodeURIComponent(t)}`, { cache: "no-store" });
-      const j = (await r.json().catch(() => null)) as Info | null;
-      if (!j) throw new Error("bad response");
-      // 5xx with no usable status is a transient problem worth retrying; 4xx means the link is bad.
-      if (r.status >= 500 && !j.status) throw new Error("server");
-      setInfo(j.status ? j : { status: "invalid" });
+      next = readReply(r.status, await r.json().catch(() => null));
     } catch {
-      setLoadErr(true);
+      next = { kind: "failed" };
     }
+    if (mine === turn.current) setRead(next);
   }, [id, t]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    return () => { turn.current++; };
+  }, [load]);
+
+  const info = read?.kind === "ready" ? read.info : null;
+  const settle = (status: "answered" | "expired") =>
+    setRead((now) => (now?.kind === "ready" ? { kind: "ready", info: { ...now.info, status } } : now));
 
   async function submit({ answers, summary, name }: GrillSubmission): Promise<boolean> {
     if (!summary || state === "sending") return false;
@@ -68,8 +68,9 @@ export function useAnswerLink(id: string, t: string): AnswerLink {
       });
       if (r.ok) { setSent(summary); setState("done"); return true; }
       const j = await r.json().catch(() => ({}));
-      if (j.error === "already_answered") { setInfo((i) => ({ ...(i ?? {}), status: "answered" })); setState("idle"); return false; }
-      if (j.error === "expired") { setInfo((i) => ({ ...(i ?? {}), status: "expired" })); setState("idle"); return false; }
+      // The link keeps the brand it was opened with: only its state changes.
+      if (j.error === "already_answered") { settle("answered"); setState("idle"); return false; }
+      if (j.error === "expired") { settle("expired"); setState("idle"); return false; }
       setError(r.status >= 500 ? "server" : [401, 403, 404].includes(r.status) ? "invalid" : "rejected");
     } catch {
       setError("network");
@@ -78,5 +79,5 @@ export function useAnswerLink(id: string, t: string): AnswerLink {
     return false;
   }
 
-  return { info, loadErr, load, state, sent, error, submit };
+  return { info, loadErr: read?.kind === "failed", unavailable: read?.kind === "unavailable", load, state, sent, error, submit };
 }

@@ -254,7 +254,7 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
       if (context) body.context = context;
       if (f.buddyId || buddy) body.buddy_id = f.buddyId ?? buddy?.id;
       if (f.parent) body.parent_grill_id = f.parent.id; // makes the follow-up part of that grill's thread
-      // Asked from pleaseclarify.*: the clarification records the Please Clarify brand. Its answer link stays on grillthem.app for now.
+      // Asked from pleaseclarify.*: the clarification records the Please Clarify brand. The grill function then puts its answer link on pleaseclarify.com.
       if (clarify) body.brand_variant = "please-clarify";
       const r = await fetch("/api/grill", {
         method: "POST",

@@ -335,6 +335,25 @@ describe("grok-bot", () => {
     assert.match(own.prompt, /ask the sender for the answer link/);
   });
 
+  it("accepts the Please Clarify page link of the hosted service, and only as the page link", () => {
+    const page = "https://pleaseclarify.com/a/abc?t=tok";
+    const card = compileGrokBot([size], { ...grokCtx, answer_page_url: page });
+    assert.equal(card.answer_page_url, page);
+    assert.equal(card.reply.url, "https://grillthem.app/api/answer");
+    assert.match(card.prompt, /Send your human this link and stop: https:\/\/pleaseclarify\.com\/a\/abc\?t=tok/);
+    assert.match(card.prompt, /Send the answer and the token only to https:\/\/grillthem\.app\/api\/answer\./);
+    const bad = (extra: object, host?: string) => () => compileGrokBot([size], { ...grokCtx, ...extra }, host);
+    // The answer never goes to that host.
+    assert.throws(bad({ answer_url: "https://pleaseclarify.com/api/answer" }), /answer_url must be an https URL on grillthem\.app/);
+    // A look-alike host, plain http and a port are not that host.
+    for (const link of ["https://pleaseclarify.com.evil.example/a/abc?t=tok", "https://evil-pleaseclarify.com/a/abc?t=tok", "http://pleaseclarify.com/a/abc?t=tok", "https://pleaseclarify.com:8443/a/abc?t=tok", "https://pleaseclarify.com@evil.example/a/abc?t=tok"])
+      assert.throws(bad({ answer_page_url: link }), /answer_page_url must be an https URL on grillthem\.app or pleaseclarify\.com/, link);
+    // A deployment with its own host keeps every link on that host.
+    const own = { answer_url: "https://ask.example.org/api/answer" };
+    assert.throws(bad({ ...own, answer_page_url: page }, "ask.example.org"), /answer_page_url must be an https URL on ask\.example\.org/);
+    assert.equal(compileGrokBot([size], { ...grokCtx, ...own, answer_page_url: "https://ask.example.org/a/abc?t=tok" }, "ask.example.org").answer_page_url, "https://ask.example.org/a/abc?t=tok");
+  });
+
   it("builds the POST /api/answer body from choice ids or labels", () => {
     const body = buildGrokAnswer(all, grokCtx, {
       size: { choices: ["c2"] },

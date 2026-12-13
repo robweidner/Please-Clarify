@@ -4,9 +4,12 @@
 // It starts `next start` on a free local port, asks for each route with a grillthem.app or a
 // pleaseclarify.com Host header, and does that once as plain HTTP and once as a TLS-terminating proxy
 // would (x-forwarded-proto: https). It also sends look-alike hosts, which must never redirect.
+// That server is a production build with no VERCEL_ENV, so its review routes must answer 404. A second
+// server with VERCEL_ENV=preview stands for a Vercel preview deployment and shows the review routes.
 // It calls no hosted service.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 
@@ -18,27 +21,39 @@ const PC_HOME = "https://pleaseclarify.com/?utm_source=x";
 const LOOK_ALIKES = ["pleaseclarify.com.evil.example", "evil-pleaseclarify.com", "pleaseclarify.com:8443",
   "grillthem.app.evil.example", "evil-grillthem.app", "grillthem.app:8443"];
 
-const port = await new Promise((resolve) => {
+const freePort = () => new Promise((resolve) => {
   const probe = createServer().listen(0, "127.0.0.1", () => {
     const { port } = probe.address();
     probe.close(() => resolve(port));
   });
 });
 
-const env = { ...process.env, PORT: String(port), NODE_ENV: "production" };
-if (REDIRECT_ON) env.CLARIFY_REDIRECT_ORIGIN = "https://pleaseclarify.com";
-else delete env.CLARIFY_REDIRECT_ORIGIN;
-console.log(`redirect switch ${REDIRECT_ON ? "on" : "off"}`);
-const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(port), "-H", "127.0.0.1"], { env, stdio: ["ignore", "pipe", "pipe"] });
 let serverLog = "";
-server.stdout.on("data", (d) => (serverLog += d));
-server.stderr.on("data", (d) => (serverLog += d));
+// Starts `next start` on a free port. `vercelEnv` is the VERCEL_ENV of that server, or nothing.
+async function startServer(vercelEnv) {
+  const port = await freePort();
+  const env = { ...process.env, PORT: String(port), NODE_ENV: "production" };
+  if (REDIRECT_ON) env.CLARIFY_REDIRECT_ORIGIN = "https://pleaseclarify.com";
+  else delete env.CLARIFY_REDIRECT_ORIGIN;
+  if (vercelEnv) env.VERCEL_ENV = vercelEnv;
+  else delete env.VERCEL_ENV;
+  const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(port), "-H", "127.0.0.1"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.on("data", (d) => (serverLog += d));
+  child.stderr.on("data", (d) => (serverLog += d));
+  return { port, child };
+}
 
-function get(host, proto, path) {
-  const headers = { host, "x-forwarded-host": host };
+console.log(`redirect switch ${REDIRECT_ON ? "on" : "off"}`);
+// The server for every check but the open review routes: a production build on a host that is not Vercel.
+const server = await startServer();
+// The server that stands for a Vercel preview deployment.
+const preview = await startServer("preview");
+
+function get(host, proto, path, extraHeaders, to = server) {
+  const headers = { host, "x-forwarded-host": host, ...extraHeaders };
   if (proto === "https") Object.assign(headers, { "x-forwarded-proto": "https", "x-forwarded-port": "443" });
   return new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path, headers }, (res) => {
+    const req = request({ host: "127.0.0.1", port: to.port, path, headers }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
@@ -48,11 +63,11 @@ function get(host, proto, path) {
   });
 }
 
-async function waitForServer() {
+async function waitForServer(to) {
   for (let i = 0; i < 100; i++) {
-    if (server.exitCode !== null) throw new Error(`next start exited early:\n${serverLog}`);
+    if (to.child.exitCode !== null) throw new Error(`next start exited early:\n${serverLog}`);
     try {
-      await get(GRILL, "http", "/clarify/stats");
+      await get(GRILL, "http", "/clarify/stats", undefined, to);
       return;
     } catch {
       await new Promise((r) => setTimeout(r, 200));
@@ -84,7 +99,8 @@ function checkPng(label, res) {
 }
 
 try {
-  await waitForServer();
+  await waitForServer(server);
+  await waitForServer(preview);
   const cards = {};
 
   for (const proto of PROTOS) {
@@ -148,6 +164,146 @@ try {
     }
   }
 
+  const iconFiles = [
+    ["/favicon.ico", "favicon.ico", /^image\/(x-icon|vnd\.microsoft\.icon)$/],
+    ["/apple-touch-icon.png", "180.png", /^image\/png$/],
+  ];
+  for (const host of [GRILL, CLARIFY, CLARIFY, GRILL]) {
+    const brand = host === CLARIFY ? "please-clarify" : "grill-them";
+    for (const [alias, file, mime] of iconFiles) {
+      const asset = `/brand-icons/${brand}-${file}`;
+      const expected = readFileSync(new URL(`../public${asset}`, import.meta.url));
+      const res = await get(host, "https", alias);
+      check(`${host}${alias} returns the approved ${brand} bytes without caching`,
+        res.status === 200 && mime.test(res.headers["content-type"]) &&
+        res.body.equals(expected) && /\bno-store\b/.test(res.headers["cache-control"]),
+        `status ${res.status}, type ${res.headers["content-type"]}, cache ${res.headers["cache-control"]}, sha ${sha(res.body)}`);
+    }
+    for (const [path, pageBrand] of [
+      ["/", brand], ["/?brand=clarify", "please-clarify"], ["/app", brand], ["/clarify/sample", "please-clarify"],
+      ["/a/fictional-fixture?t=fixture-token", brand],
+    ]) {
+      // The proxy must derive the brand itself even when a caller supplies the internal header.
+      const forgedBrand = pageBrand === "please-clarify" ? "grill-them" : "please-clarify";
+      const res = await get(host, "https", path, { "x-brand-variant": forgedBrand });
+      const html = res.body.toString();
+      const icons = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"[^>]*>/g)]
+        .map(([, href]) => href);
+      const isAnswer = path.startsWith("/a/");
+      const expected = ["favicon.ico", "favicon.svg", "180.png"].map((file) => `/brand-icons/${pageBrand}-${file}`);
+      const correctIcons = isAnswer
+        ? icons.length === 1 && icons[0].startsWith("data:image/svg+xml,")
+        : icons.length === expected.length && expected.every((href) => icons.includes(href));
+      const startOfBody = html.indexOf("<body");
+      check(`${host}${isAnswer ? "/a/fictional-fixture" : path} declares only the expected icons in the initial head`,
+        res.status === 200 && correctIcons && icons.every((href) => html.indexOf(href) < startOfBody),
+        `status ${res.status}, icons ${icons.join(", ")}`);
+    }
+  }
+
+  // Answer links. The server does not read the record, so both hosts start neutral: the neutral title, a
+  // white browser color and no mark of either product. Only the link preview follows the host.
+  const titleOf = (html) => html.match(/<title>([^<]*)<\/title>/)?.[1] ?? null;
+  const ANSWER = "/a/fictional-fixture";
+  const previews = {};
+  for (const host of [GRILL, CLARIFY]) {
+    const origin = `https://${host}`;
+    const pages = {};
+    for (const [name, path] of [["with a token", `${ANSWER}?t=fixture-token`], ["with no token", ANSWER]]) {
+      const res = await get(host, "https", path);
+      const html = res.body.toString();
+      pages[name] = html;
+      const firstScreen = name === "with a token" ? "Opening the link…" : "This link is unavailable.";
+      check(`${host}${ANSWER} ${name} starts neutral`,
+        res.status === 200 && titleOf(html) === "Answer link" && metaOf(html, "name", "theme-color") === "#ffffff"
+        && html.includes('data-answer-look="neutral"') && html.includes(firstScreen) && !html.includes("data-brand=")
+        && metaOf(html, "name", "robots") === "noindex, nofollow",
+        `status ${res.status}, title ${titleOf(html)}, theme ${metaOf(html, "name", "theme-color")}, robots ${metaOf(html, "name", "robots")}`);
+    }
+    const fields = (html) => JSON.stringify(["og:title", "og:description", "og:image", "og:image:alt", "og:image:width", "og:image:height"].map((n) => metaOf(html, "property", n))
+      .concat(["twitter:title", "twitter:description", "twitter:image", "twitter:image:alt", "twitter:card", "description"].map((n) => metaOf(html, "name", n))));
+    check(`${host}${ANSWER} has the same preview with and without a token`, fields(pages["with a token"]) === fields(pages["with no token"]),
+      `${fields(pages["with a token"])} vs ${fields(pages["with no token"])}`);
+
+    const html = pages["with a token"];
+    const clarify = host === CLARIFY;
+    const title = clarify ? "A question for you." : "A quick question for you";
+    const description = clarify ? "One question, a few choices. No app and no account." : "Takes 5 seconds — no sign-in required.";
+    const ogImage = metaOf(html, "property", "og:image") ?? "";
+    const twImage = metaOf(html, "name", "twitter:image") ?? "";
+    check(`${host}${ANSWER} has the ${clarify ? "Please Clarify" : "Grill Them"} preview text`,
+      metaOf(html, "property", "og:title") === title && metaOf(html, "name", "twitter:title") === title
+      && metaOf(html, "property", "og:description") === description && metaOf(html, "name", "twitter:description") === description
+      && metaOf(html, "property", "og:image:alt") === title && metaOf(html, "name", "twitter:image:alt") === title
+      && metaOf(html, "property", "og:image:width") === "1200" && metaOf(html, "property", "og:image:height") === "630"
+      && metaOf(html, "name", "twitter:card") === "summary_large_image",
+      fields(html));
+    check(`${host}${ANSWER} names its own preview images`,
+      ogImage.startsWith(`${origin}${ANSWER}/opengraph-image`) && twImage.startsWith(`${origin}${ANSWER}/twitter-image`), `og:image ${ogImage}, twitter:image ${twImage}`);
+    if (!ogImage.startsWith(origin) || !twImage.startsWith(origin)) continue;
+    const og = await get(host, "https", ogImage.slice(origin.length).replace(/&amp;/g, "&"));
+    const tw = await get(host, "https", twImage.slice(origin.length).replace(/&amp;/g, "&"));
+    checkPng(`${host}${ANSWER}/opengraph-image`, og);
+    checkPng(`${host}${ANSWER}/twitter-image`, tw);
+    check(`${host}${ANSWER}/twitter-image matches /opengraph-image`, og.body.equals(tw.body), `${sha(og.body)} vs ${sha(tw.body)}`);
+    // The picture reads no record: another id, a token in the address and plain http give the same bytes.
+    for (const [why, proto, path] of [["another link", "https", "/a/another-fixture/opengraph-image"], ["a token in the address", "https", `${ANSWER}/opengraph-image?t=fixture-token`], ["plain http", "http", `${ANSWER}/opengraph-image`]]) {
+      const other = await get(host, proto, path);
+      check(`${host} preview image is the same for ${why}`, other.status === 200 && other.body.equals(og.body), `status ${other.status}, sha ${sha(other.body)} vs ${sha(og.body)}`);
+    }
+    previews[host] = og.body;
+  }
+  check("the Please Clarify link preview is not the Grill Them one", Boolean(previews[GRILL] && previews[CLARIFY]) && !previews[GRILL].equals(previews[CLARIFY]), "same bytes or a missing image");
+
+  // Review routes on a production build that is not a Vercel preview deployment: every one answers 404,
+  // with or without a query, for a real state name and for an unknown one.
+  const REVIEW_STATES = ["loading", "unavailable", "read-failure", "question", "questions", "sent", "answered", "expired"];
+  for (const host of [GRILL, CLARIFY]) {
+    const closed = [
+      ...REVIEW_STATES.map((state) => `/a/review/${state}`),
+      "/a/review/question?brand=please-clarify", "/a/review/question?brand=grill-them", "/a/review/nothing",
+      "/a/review/link-preview", "/a/review/link-preview?name=Maya", "/a/review/link-preview?name=maya%40example.com",
+    ];
+    for (const path of closed) {
+      const res = await get(host, "https", path);
+      const body = res.body.toString();
+      check(`${host}${path} is not found on a production build`, res.status === 404 && res.headers["content-type"] !== "image/png"
+        && !body.includes("data-answer-look") && !body.includes("data-brand=") && !body.includes("Which day works"),
+        `status ${res.status}, type ${res.headers["content-type"]}`);
+    }
+    // The answer link itself stays open there.
+    const answer = await get(host, "https", ANSWER);
+    check(`${host}${ANSWER} is open on a production build`, answer.status === 200, `status ${answer.status}`);
+  }
+
+  // Review screens on the preview server: each one is neutral on both hosts until a brand is asked for,
+  // and the review image is the picture that a Please Clarify link shows.
+  const fromPreview = (host, proto, path) => get(host, proto, path, undefined, preview);
+  for (const host of [GRILL, CLARIFY]) {
+    for (const state of REVIEW_STATES) {
+      const res = await fromPreview(host, "https", `/a/review/${state}`);
+      const html = res.body.toString();
+      const icons = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"[^>]*>/g)].map(([, href]) => href);
+      check(`${host}/a/review/${state} is neutral`, res.status === 200 && titleOf(html) === "Answer link" && html.includes('data-answer-look="neutral"')
+        && !html.includes("data-brand=") && icons.length === 1 && icons[0].startsWith("data:image/svg+xml,"),
+        `status ${res.status}, title ${titleOf(html)}, icons ${icons.join(", ")}`);
+    }
+    const branded = (await fromPreview(host, "https", "/a/review/question?brand=please-clarify")).body.toString();
+    check(`${host}/a/review/question?brand=please-clarify shows the Please Clarify page`, branded.includes('data-brand="please-clarify"') && !branded.includes('data-answer-look="neutral"'), "not the Please Clarify page");
+    const unknown = (await fromPreview(host, "https", "/a/review/question?brand=something-else")).body.toString();
+    check(`${host}/a/review/question?brand=something-else stays neutral`, unknown.includes('data-answer-look="neutral"') && !unknown.includes("data-brand="), "not neutral");
+    const missing = await fromPreview(host, "https", "/a/review/nothing");
+    check(`${host}/a/review/nothing is not found`, missing.status === 404, `status ${missing.status}`);
+    const image = await fromPreview(host, "https", "/a/review/link-preview");
+    checkPng(`${host}/a/review/link-preview`, image);
+    check(`${host}/a/review/link-preview is the Please Clarify link preview`, Boolean(previews[CLARIFY]) && image.body.equals(previews[CLARIFY]), `sha ${sha(image.body)}`);
+    const named = await fromPreview(host, "https", "/a/review/link-preview?name=Maya");
+    checkPng(`${host}/a/review/link-preview?name=Maya`, named);
+    check(`${host}/a/review/link-preview?name=Maya is the named form`, named.status === 200 && !named.body.equals(image.body), "same bytes as the anonymous form");
+    const refused = await fromPreview(host, "https", "/a/review/link-preview?name=maya%40example.com");
+    check(`${host}/a/review/link-preview refuses a name that is not a first name`, refused.status === 200 && refused.body.equals(image.body), `sha ${sha(refused.body)}`);
+  }
+
   // The image bytes do not depend on the forwarded protocol.
   check("Please Clarify card is the same over http and https", cards["clarify-http"] === cards["clarify-https"], JSON.stringify(cards));
   check("Grill Them card is the same over http and https", cards["grill-http"] === cards["grill-https"], JSON.stringify(cards));
@@ -156,7 +312,8 @@ try {
   failures.push(String(error?.stack ?? error));
   console.error(error);
 } finally {
-  server.kill();
+  server.child.kill();
+  preview.child.kill();
 }
 
 const errors = serverLog.split("\n").filter((l) => /error|EPROTO|⨯/i.test(l));
