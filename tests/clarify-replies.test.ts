@@ -4,7 +4,7 @@ import ShareCard from "@/components/ShareCard";
 import { readReplyHistory, workspaceRow } from "@/components/hub/workspace-reads";
 import { shareMessage } from "@/lib/share";
 
-import { coalesceReplyRefresh } from "@/components/hub/reply-refresh";
+import { coalesceWorkspaceRefresh } from "@/components/hub/workspace-refresh";
 
 import { rememberReplyReturn, replyIdFromHash, takeReplyReturn } from "@/lib/clarify/reply-return";
 
@@ -74,7 +74,7 @@ test("reply refreshes coalesce without interrupting a read", async () => {
   const request = new AbortController();
   const finished: number[] = [];
   const release: (() => void)[] = [];
-  const refresh = coalesceReplyRefresh(request.signal, async () => {
+  const refresh = coalesceWorkspaceRefresh(request.signal, async () => {
     const number = release.length;
     await new Promise<void>((resolve) => release.push(resolve));
     if (!request.signal.aborted) finished.push(number);

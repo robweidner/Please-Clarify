@@ -164,7 +164,7 @@ export default function SteppedGrill({ clarify, asker, context, questions, sendi
     : `Tap an option, or write your own, to ${verb}.`;
 
   return (
-    <div className={clarify ? "w-full min-w-0 border-t pt-4" : `${cardClass} pop-in`}>
+    <div data-clarify-reply={clarify || undefined} className={clarify ? "w-full min-w-0 border-t pt-4" : `${cardClass} pop-in`}>
       <p className="text-sm font-medium text-amber-300/90">
         {clarify ? `From ${asker}` : stepped ? `${total} quick questions from ${asker}` : `Quick question from ${asker}`}
       </p>

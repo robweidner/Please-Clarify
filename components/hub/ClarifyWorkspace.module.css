@@ -62,8 +62,8 @@
   .account span:not(.avatar) { display: none; }
   .account .avatar { display: none; }
   .grid { display: block; padding-top: 12px; }
-  .nav { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 13px; }
-  .nav div { display: contents; }
+  .nav { display: grid; gap: 4px; margin-bottom: 13px; }
+  .nav div { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 0; }
   .nav small { display: none; }
   .nav button { font-size: 12px; padding: 9px 7px; min-height: 44px; align-items: center; }
   .title { padding-bottom: 15px; }
@@ -178,10 +178,55 @@
   .panel [role="group"][class*="rounded-full"] { flex-wrap: wrap; }
 }
 .panel > div > section[aria-labelledby] { background: transparent; }
-.panel button[role="switch"][aria-checked="true"] { background: #573bc8; }
 .shareTone button { box-shadow: none; }
 .shareTone button[aria-checked="true"] { background: #d9ccf7 !important; }
 .browserAlerts { padding-bottom: 18px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
 .browserAlerts p { color: var(--muted); margin-top: 4px; }
 
 .actions .shareCard { border: 0; padding-top: 0; }
+
+/* Preserve the real checkbox and draw its focus on the visible sibling. */
+.panel input[role="switch"] + span {
+  border: 1px solid #665579;
+  background: #fcfaf1;
+  box-shadow: none;
+}
+.panel input[role="switch"] + span::after {
+  inset-inline-start: 2px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  translate: none;
+  background: #58476e;
+  transition: inset-inline-start 150ms, background-color 150ms;
+}
+.panel input[role="switch"]:checked + span {
+  border-color: #3d32ce;
+  background: #3d32ce;
+}
+.panel input[role="switch"]:checked + span::after {
+  inset-inline-start: calc(100% - 20px);
+  background: #fff;
+}
+.panel input[role="switch"]:focus-visible + span {
+  outline: 2px solid #3d32ce;
+  outline-offset: 3px;
+}
+
+.panel [data-clarify-reply] :is(button[role="radio"], button[role="checkbox"], input[autocomplete="given-name"]) {
+  border-color: #665579;
+}
+.panel [data-clarify-reply] button:is([role="radio"], [role="checkbox"]) > span:last-child {
+  border: 1px solid #665579;
+  color: #211641;
+}
+.panel [data-clarify-reply] button:is([role="radio"], [role="checkbox"])[aria-checked="true"] {
+  background: #e8dffa;
+  border-color: #3d32ce;
+  box-shadow: none;
+}
+.panel [data-clarify-reply] button:is([role="radio"], [role="checkbox"])[aria-checked="true"] > span:last-child {
+  background: #3d32ce;
+  border-color: #3d32ce;
+  color: #fff;
+}

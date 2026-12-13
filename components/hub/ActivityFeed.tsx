@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { coalesceWorkspaceRefresh } from "@/components/hub/workspace-refresh";
 import type { Sb } from "@/components/hub/api";
 
 type Event = { id: number; grill_id: string; event: string; at: string };
@@ -15,22 +16,28 @@ export default function ActivityFeed({ sb, userId }: { sb: Sb; userId: string })
 
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let active = true;
-    let ticket = 0;
-    async function load() {
-      const mine = ++ticket;
-      const { data, error } = await sb.from("grill_events").select("id,grill_id,event,at,grills!inner(brand_variant,asker_user_id)")
-        .eq("grills.brand_variant", "grill-them").eq("grills.asker_user_id", userId).order("at", { ascending: false }).limit(12);
-      if (!active || mine !== ticket) return;
-      setFailed(!!error);
-      if (data) setEvents(latest(data as Event[]));
-    }
-    void load();
+    const controller = new AbortController();
+    const refresh = coalesceWorkspaceRefresh(controller.signal, async () => {
+      try {
+        const { data, error } = await sb.from("grill_events").select("id,grill_id,event,at,grills!inner(brand_variant,asker_user_id)")
+          .eq("grills.brand_variant", "grill-them").eq("grills.asker_user_id", userId)
+          .order("at", { ascending: false }).limit(12).abortSignal(controller.signal);
+        if (controller.signal.aborted) return;
+        setFailed(!!error);
+        if (data) setEvents(latest(data as Event[]));
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+    });
+    void refresh();
     const ch = sb
       .channel(`grill-events-${userId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "grill_events" }, () => { if (active) void load(); })
-      .subscribe((status) => { if (status === "SUBSCRIBED") void load(); });
-    return () => { active = false; void sb.removeChannel(ch); };
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "grill_events" }, () => { void refresh(); })
+      .subscribe((status) => { if (status === "SUBSCRIBED") void refresh(); });
+    return () => {
+      controller.abort();
+      void sb.removeChannel(ch);
+    };
   }, [userId, sb]);
 
   return (

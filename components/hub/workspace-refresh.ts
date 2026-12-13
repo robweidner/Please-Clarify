@@ -1,5 +1,5 @@
 // Keep one read in flight and remember whether anything changed while it ran.
-export function coalesceReplyRefresh(signal: AbortSignal, read: () => Promise<void>) {
+export function coalesceWorkspaceRefresh(signal: AbortSignal, read: () => Promise<void>) {
   let running = false;
   let trailing = false;
   return async function refresh(): Promise<void> {

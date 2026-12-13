@@ -143,7 +143,8 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
         immediateHistory = false;
       }
       const [noticedAnswer] = await Promise.all([load(), historyDue ? loadReplies() : undefined]);
-      if (noticedAnswer && loadReplies && !historyDue) historyDirty = true;
+      // The parallel history read may have taken its snapshot before this answer.
+      if (noticedAnswer && loadReplies) historyDirty = true;
       running = false;
       if (stopped) return;
       if (again) { again = false; void tick(); return; }

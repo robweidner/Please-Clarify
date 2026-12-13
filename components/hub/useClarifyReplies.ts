@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isReplyId } from "@/lib/clarify/reply-return";
 import { GRILL_COLUMNS, type Grill } from "@/lib/grills";
-import { coalesceReplyRefresh } from "@/components/hub/reply-refresh";
+import { coalesceWorkspaceRefresh } from "@/components/hub/workspace-refresh";
 import type { Sb } from "@/components/hub/api";
 
 const REPLY_LIMIT = 50;
@@ -58,7 +58,7 @@ export function useClarifyReplies(sb: Sb, userId: string, selection: string) {
         if (!request.signal.aborted) setLookup({ id: selection, failed: true });
       }
     }
-    requestRefresh.current = coalesceReplyRefresh(request.signal, read);
+    requestRefresh.current = coalesceWorkspaceRefresh(request.signal, read);
     return () => {
       request.abort();
       requestRefresh.current = null;
