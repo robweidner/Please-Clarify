@@ -4,7 +4,8 @@ import { trackBrandEvent } from "@/lib/cloud/brand";
 import { hasYourAnswer, senderLine } from "@/lib/clarify/answer";
 import { nextSampleId, rememberSample, sampleById } from "@/lib/clarify/samples";
 import type { QuestionSpec } from "@/lib/core/types";
-import { SITE, supabaseBrowser } from "@/lib/supabase";
+import { signInWithGoogle } from "@/components/SignInButton";
+import { supabaseBrowser } from "@/lib/supabase";
 import QuestionForm, { type ClarifySubmission } from "./QuestionForm";
 import { AnswerBox, SettledHeading, Shell, cardClass, primaryButton, textButton } from "./ui";
 
@@ -26,10 +27,7 @@ async function askYourOwn(sample: string) {
     window.location.assign("/app");
     return;
   }
-  // Same guard as SignInButton: start sign-in only on an origin that SITE allows.
-  const origin = window.location.origin;
-  if (SITE(origin) !== origin) return;
-  await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${origin}/auth/callback` } });
+  await signInWithGoogle();
 }
 
 export function SampleSettled({ sample, submission, onAnother }: { sample: string; submission: ClarifySubmission; onAnother: () => void }) {

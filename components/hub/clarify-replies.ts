@@ -1,3 +1,4 @@
+import { isReplyId } from "@/lib/clarify/reply-return";
 import { stateOf, type Grill } from "@/lib/grills";
 
 export const REPLY_VIEWS = ["answered", "waiting", "closed"] as const;
@@ -18,5 +19,5 @@ export function replyRows(sent: Grill[], view: ReplyView): Grill[] {
 export function replyLocation(hash: string): { view: ReplyView; selection: string } | null {
   const [view, selection = "", extra] = hash.slice(1).split("/");
   if (extra !== undefined || !REPLY_VIEWS.some((candidate) => candidate === view)) return null;
-  return { view: view as ReplyView, selection };
+  return { view: view as ReplyView, selection: isReplyId(selection) ? selection.toLowerCase() : selection };
 }

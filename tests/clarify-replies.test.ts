@@ -1,3 +1,5 @@
+import { rememberReplyReturn, replyIdFromHash, takeReplyReturn } from "@/lib/clarify/reply-return";
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { replyLocation, replyRows } from "@/components/hub/clarify-replies";
@@ -28,4 +30,34 @@ test("Reply links preserve explicit selection and the mobile list", () => {
   assert.deepEqual(replyLocation("#waiting/list"), { view: "waiting", selection: "list" });
   assert.equal(replyLocation("#inbox"), null);
   assert.equal(replyLocation("#answered/older/extra"), null);
+});
+
+test("sign-in return accepts only a fresh answered UUID and consumes it once", () => {
+  const id = "7011c4ae-e95a-4746-9d74-245f83d2facc";
+  const storage = new Map<string, string>();
+  const tab = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value); },
+    removeItem: (key: string) => { storage.delete(key); },
+  };
+  assert.equal(replyIdFromHash(`#answered/${id.toUpperCase()}`), id);
+  assert.equal(replyLocation(`#answered/${id.toUpperCase()}`)?.selection, id);
+  assert.equal(replyIdFromHash(`#waiting/${id}`), null);
+  assert.equal(replyIdFromHash(`#answered/${id}/extra`), null);
+  assert.equal(replyIdFromHash("#answered/https://example.invalid"), null);
+  rememberReplyReturn(tab, id, 100);
+  assert.equal(takeReplyReturn(tab, 200), id);
+  assert.equal(takeReplyReturn(tab, 200), null);
+  rememberReplyReturn(tab, id, 100);
+  assert.equal(takeReplyReturn(tab, 600_101), null);
+  rememberReplyReturn(tab, id, 100);
+  assert.equal(takeReplyReturn(tab, 99), null);
+  rememberReplyReturn(tab, id, 100);
+  rememberReplyReturn(tab, null, 200);
+  assert.equal(takeReplyReturn(tab, 201), null);
+  rememberReplyReturn(tab, id, 100);
+  const key = [...storage.keys()][0];
+  tab.setItem(key, "{broken");
+  assert.equal(takeReplyReturn(tab, 201), null);
+  assert.equal(storage.size, 0);
 });

@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { isReplyId } from "@/lib/clarify/reply-return";
 import { GRILL_COLUMNS, type Grill } from "@/lib/grills";
 import type { Sb } from "@/components/hub/api";
 
 const REPLY_LIMIT = 50;
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function senderReplies(sb: Sb, userId: string) {
   return sb.from("grills").select(`${GRILL_COLUMNS},brand_variant`)
@@ -21,6 +21,7 @@ export function useClarifyReplies(sb: Sb, userId: string, selection: string) {
   const [error, setError] = useState(false);
   const [lookup, setLookup] = useState<{ id: string; row?: Grill; failed?: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -33,36 +34,38 @@ export function useClarifyReplies(sb: Sb, userId: string, selection: string) {
       setError(false);
     } catch {
       setError(true);
+    } finally {
+      setRefreshVersion((version) => version + 1);
     }
   }, [sb, userId]);
 
-  const needsLookup = UUID.test(selection) && !history?.some((row) => row.id === selection);
+  const needsLookup = isReplyId(selection) && !history?.some((row) => row.id === selection);
   useEffect(() => {
-    if (!needsLookup) {
+    if (!needsLookup || !refreshVersion) {
       setLookup(null);
       return;
     }
-    let cancelled = false;
-    setLookup(null);
+    const request = new AbortController();
+    setLookup((previous) => previous?.id === selection ? previous : null);
     async function read() {
       try {
-        const { data, error } = await senderReplies(sb, userId).eq("id", selection).maybeSingle();
+        const { data, error } = await senderReplies(sb, userId).eq("id", selection).abortSignal(request.signal).maybeSingle();
         const row = data as unknown as Grill | null;
         if (error || (row && (row.id !== selection || !isSenderReply(row, userId)))) throw new Error("Invalid reply");
-        if (!cancelled) setLookup({ id: selection, row: row ?? undefined });
+        if (!request.signal.aborted) setLookup({ id: selection, row: row ?? undefined });
       } catch {
-        if (!cancelled) setLookup({ id: selection, failed: true });
+        if (!request.signal.aborted) setLookup({ id: selection, failed: true });
       }
     }
     void read();
-    return () => { cancelled = true; };
-  }, [sb, userId, selection, needsLookup, attempt]);
+    return () => request.abort();
+  }, [sb, userId, selection, needsLookup, attempt, refreshVersion]);
 
   const current = needsLookup && lookup?.id === selection ? lookup : null;
   return {
     load, history: history ?? [], ready: history !== null, error,
     selectionLoading: needsLookup && !current, selectionError: !!current?.failed, selectionRow: current?.row,
-    retrySelection: () => setAttempt((value) => value + 1),
+    retrySelection: () => { setLookup(null); setAttempt((value) => value + 1); },
     atLimit: history?.length === REPLY_LIMIT,
   };
 }

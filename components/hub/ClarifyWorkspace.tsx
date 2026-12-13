@@ -47,6 +47,7 @@ type Props = {
   me: string;
   view: View;
   selection: string;
+  fromHistory?: boolean;
   sent: Grill[];
   ready: boolean;
   error: boolean;
@@ -68,7 +69,7 @@ type Props = {
   children: ReactNode;
 };
 
-export default function ClarifyWorkspace({ me, view, selection, sent, ready, error, replies, atReplyLimit, selectionRow, selectionLoading, selectionError, onRetrySelection, waitingOnYou, busy, go, onAsk, onFollowUp, onRetry, onSignOut, waitingActions, notices, children }: Props) {
+export default function ClarifyWorkspace({ me, view, selection, fromHistory, sent, ready, error, replies, atReplyLimit, selectionRow, selectionLoading, selectionError, onRetrySelection, waitingOnYou, busy, go, onAsk, onFollowUp, onRetry, onSignOut, waitingActions, notices, children }: Props) {
   const replyView = REPLY_VIEWS.find((item) => item === view);
   const answered = view === "answered";
   const rows = replyView ? replyRows(answered ? replies : sent, replyView) : [];
@@ -78,27 +79,38 @@ export default function ClarifyWorkspace({ me, view, selection, sent, ready, err
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const detail = useRef<HTMLHeadingElement>(null);
-  const returnTo = useRef("");
-  const focusAfter = useRef<"list" | "detail" | "view" | null>(null);
+  const previous = useRef({ view, selection, selectedId: selected?.id });
+  const focusAfter = useRef<{ view: View; selection: string; opener?: string } | null>(null);
 
   useEffect(() => {
-    if (focusAfter.current === "detail") detail.current?.focus();
-    if (focusAfter.current === "list") {
-      const buttons = Array.from(list.current?.querySelectorAll("button") ?? []);
-      (buttons.find((button) => button.dataset.reply === returnTo.current) ?? buttons[0] ?? heading.current)?.focus();
+    const prior = previous.current;
+    previous.current = { view, selection, selectedId: selected?.id };
+    if (fromHistory && (prior.view !== view || prior.selection !== selection)) {
+      focusAfter.current = { view, selection, opener: prior.selectedId };
     }
-    if (focusAfter.current === "view") heading.current?.focus();
-    focusAfter.current = null;
-  }, [view, selection, selectedIndex]);
-
-  function open(next: View, id?: string) {
-    if (id === "list") returnTo.current = selected?.id ?? "";
-    focusAfter.current = id === "list" ? "list" : id ? "detail" : "view";
-    if (next === view && (id ?? "") === selection) {
-      if (id && id !== "list") detail.current?.focus();
+    const intent = focusAfter.current;
+    if (!intent) return;
+    if (intent.view !== view || intent.selection !== selection) {
       focusAfter.current = null;
       return;
     }
+
+    if (explicit && !selected && ((!ready && !error) || selectionLoading)) return;
+    const opener = Array.from(list.current?.querySelectorAll("button") ?? [])
+      .find((button) => button.dataset.reply === intent.opener && button.getClientRects().length > 0);
+    const target = explicit ? detail.current ?? heading.current : opener ?? heading.current;
+    if (target) {
+      target.focus();
+      focusAfter.current = null;
+    }
+  }, [view, selection, fromHistory, explicit, selected, ready, error, selectionLoading]);
+
+  function open(next: View, id = "") {
+    if (next === view && id === selection) {
+      (id && id !== "list" ? detail.current ?? heading.current : heading.current)?.focus();
+      return;
+    }
+    focusAfter.current = { view: next, selection: id, opener: id === "list" ? selected?.id : undefined };
     go(next, id);
   }
 

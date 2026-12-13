@@ -18,6 +18,8 @@ import OutboxList from "@/components/hub/OutboxList";
 import { useBuddies, type Buddy, type Sb } from "@/components/hub/api";
 import { blankForm, buildQuestions, type Form } from "@/components/hub/form";
 import { headerPill, pill, sectionTitle } from "@/components/hub/ui";
+import { signInWithGoogle } from "@/components/SignInButton";
+import { REPLY_RETURN_PARAM, replyIdFromHash, takeReplyReturn } from "@/lib/clarify/reply-return";
 import { useClarifyReplies } from "@/components/hub/useClarifyReplies";
 import { useGrills } from "@/components/hub/useGrills";
 import ClarifyWorkspace from "@/components/hub/ClarifyWorkspace";
@@ -104,14 +106,50 @@ async function copyText(text: string): Promise<boolean> {
 export default function AppPage() {
   const [sb] = useState(() => supabaseBrowser());
   const [user, setUser] = useState<User | null>(null);
+  const [signInReply, setSignInReply] = useState<string | null>(null);
   useEffect(() => {
     const { data } = sb.auth.onAuthStateChange((_event, session) => {
+      if (isClarifyHost(window.location.host)) {
+        const url = new URL(window.location.href);
+        const returning = url.searchParams.get(REPLY_RETURN_PARAM) === "1";
+        let intended: string | null = null;
+        try { intended = takeReplyReturn(window.sessionStorage); } catch { /* Storage may be blocked. */ }
+        if (returning) {
+          url.searchParams.delete(REPLY_RETURN_PARAM);
+          if (session && !url.hash && intended) url.hash = `answered/${intended}`;
+          window.history.replaceState(window.history.state, "", url);
+        }
+        const reply = replyIdFromHash(url.hash);
+        if (!session && reply) {
+          setSignInReply(reply);
+          setUser(null);
+          return;
+        }
+      }
       setUser(session?.user ?? null);
       if (!session) window.location.replace("/");
     });
-    return () => data.subscription.unsubscribe();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && isClarifyHost(window.location.host)) {
+        try { takeReplyReturn(window.sessionStorage); } catch { /* Storage may be blocked. */ }
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      data.subscription.unsubscribe();
+    };
   }, [sb]);
 
+  if (!user && signInReply) return (
+    <main className={clarifyStyle.workspace}>
+      <div className={clarifyStyle.wrap}>
+        <h1 className="mb-4 text-2xl font-semibold">Sign in to see this reply</h1>
+        <button type="button" className={clarifyStyle.primary} onClick={() => void signInWithGoogle(replyIdFromHash(window.location.hash))}>Sign in with Google</button>
+        <a href="/" className={`${clarifyStyle.link} ml-4`}>Cancel</a>
+      </div>
+    </main>
+  );
   if (!user) return <main className="grid min-h-screen place-items-center text-white/50">Loading...</main>;
   return <Hub key={user.id} user={user} sb={sb} clarify={isClarifyHost(window.location.host)} />;
 }
@@ -120,7 +158,7 @@ export default function AppPage() {
 // Buddies (contacts and their history) and Connect (keys, agent setup, email alerts).
 function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
   const me = askerFor(user);
-  const [location, setLocation] = useState<{ view: View; selection: string }>(() => {
+  const [location, setLocation] = useState<{ view: View; selection: string; fromHistory?: boolean }>(() => {
     const hash = window.location.hash;
     const id = hash.slice(1);
     return (clarify && replyLocation(hash)) || { view: isTab(id) ? id : clarify ? "answered" : "outbox", selection: "" };
@@ -178,15 +216,15 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
   }, [clarify]);
 
   useEffect(() => {
-    const fromHash = () => {
+    const fromHash = (event?: Event) => {
       const hash = window.location.hash;
       const id = hash.slice(1);
       const reply = clarify ? replyLocation(hash) : null;
-      if (reply) setLocation(reply);
+      if (reply) setLocation({ ...reply, fromHistory: !!event });
       else if (isTab(id)) {
-        setLocation({ view: id, selection: "" });
+        setLocation({ view: id, selection: "", fromHistory: !!event });
         setVisited((v) => ({ ...v, [id]: true }));
-      } else if (clarify) setLocation({ view: "answered", selection: "" });
+      } else if (clarify) setLocation({ view: "answered", selection: "", fromHistory: !!event });
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
@@ -417,7 +455,7 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
 
   if (clarify) return (
     <ClarifyWorkspace
-      me={me} view={tab} selection={selection} sent={sent}
+      me={me} view={tab} selection={selection} fromHistory={location.fromHistory} sent={sent}
       ready={tab === "answered" ? replies.ready : ready}
       error={tab === "answered" ? replies.error : !!loadErr}
       replies={replies.history} atReplyLimit={replies.atLimit}
