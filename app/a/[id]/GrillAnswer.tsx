@@ -86,7 +86,9 @@ function AnswerForm({ link, focus }: { link: AnswerLink; focus: boolean }) {
     );
   if (!info) return <Skeleton />;
   if (state === "done") return <Done asker={asker} answer={sent} />;
-  if (info.status === "answered") return <Message title={`Already answered — ${asker} has your answer.`} body="Nothing more to do here." focus={focus} />;
+  // An answered link that was not answered in this visit. The visitor can be a different person, so the
+  // page names no one. The words are those of the Please Clarify page and of the neutral screen.
+  if (info.status === "answered") return <Message title="This question has already been answered." body="You can close this page." focus={focus} />;
   if (info.status === "expired") return <Message title="This question has expired." body="No action needed." focus={focus} />;
   if (info.status !== "pending" || questions.length === 0)
     return <Message title="This link is not valid." body="Check that you opened the full link." focus={focus} />;
