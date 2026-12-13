@@ -10,6 +10,9 @@ import { OTHER_LABEL, OTHER_TEXT_MAX, entryFrom, rankOptions, shownLabel } from 
 
 export const GROK_OTHER_ID = "other";
 export const DEFAULT_ANSWER_HOST = "grillthem.app";
+// The hosted service puts the answer page of a Please Clarify clarification on this host. Only the page
+// link may name it, and only when the trusted host is the default one. The reply address never moves.
+export const CLARIFY_PAGE_HOST = "pleaseclarify.com";
 
 export type GrokBotContext = {
   request_id: string;
@@ -95,12 +98,13 @@ function dataLine(value: unknown): string {
 }
 
 // The reply address is the one thing in the prompt that the bot acts on, so it is checked, not trusted.
-function checkedUrl(raw: string, host: string, field: string): string {
+// `hosts` lists every host the address may be on. The page link of the hosted service has two.
+function checkedUrl(raw: string, hosts: string[], field: string): string {
   let url: URL | null = null;
   try { url = new URL(raw); } catch { /* reported below */ }
-  const secure = url?.protocol === "https:" || (url?.protocol === "http:" && host === "localhost");
-  if (!url || !secure || url.host !== host || url.username || url.password)
-    throw new Error(`compileGrokBot: ${field} must be an https URL on ${host}`);
+  const secure = url?.protocol === "https:" || (url?.protocol === "http:" && url.hostname === "localhost" && hosts.includes("localhost"));
+  if (!url || !secure || !hosts.includes(url.host) || url.username || url.password)
+    throw new Error(`compileGrokBot: ${field} must be an https URL on ${hosts.join(" or ")}`);
   if (field === "answer_url" && (url.pathname !== "/api/answer" || url.search || url.hash))
     throw new Error("compileGrokBot: answer_url must point directly to /api/answer");
   return url.href;
@@ -113,8 +117,10 @@ function check(ctx: GrokBotContext, host: string): Checked {
   if (!/^[\w-]{1,100}$/.test(ctx.request_id)) throw new Error("compileGrokBot: request_id has characters that are not allowed");
   return {
     request_id: ctx.request_id,
-    answer_url: checkedUrl(ctx.answer_url, host, "answer_url"),
-    answer_page_url: ctx.answer_page_url ? checkedUrl(ctx.answer_page_url, host, "answer_page_url") : null,
+    answer_url: checkedUrl(ctx.answer_url, [host], "answer_url"),
+    answer_page_url: ctx.answer_page_url
+      ? checkedUrl(ctx.answer_page_url, host === DEFAULT_ANSWER_HOST ? [host, CLARIFY_PAGE_HOST] : [host], "answer_page_url")
+      : null,
   };
 }
 

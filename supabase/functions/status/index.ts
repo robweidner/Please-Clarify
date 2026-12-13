@@ -60,10 +60,13 @@ Deno.serve(async (req) => {
         (callerUserId && row.asker_user_id && callerUserId === row.asker_user_id),
     );
     const inbox = Boolean(callerUserId && !apiKey && callerUserId === row.recipient_user_id);
+    // Every reply above this line carries no row data. Every reply below it goes to a caller who proved
+    // the answer token, the read token or an account that owns or received the clarification.
     if (!isRecipient && !isAsker && !inbox) return json({ error: "unauthorized" }, 401);
     let status = row.status;
     if (status === "pending" && new Date(row.expires_at) < new Date()) status = "expired";
-    if (status === "expired") return json({ request_id: row.id, status });
+    // The brand lets the answer page keep its look on a settled link. It stays below the check above.
+    if (status === "expired") return json({ request_id: row.id, status, brand_variant: row.brand_variant });
     const details = {
       questions: row.questions,
       parent_grill_id: row.parent_grill_id,
@@ -72,7 +75,13 @@ Deno.serve(async (req) => {
     };
     if (isRecipient) {
       if (status === "answered") {
-        return json({ request_id: row.id, status, asker: row.asker, answered_at: row.answered_at });
+        return json({
+          request_id: row.id,
+          status,
+          asker: row.asker,
+          answered_at: row.answered_at,
+          brand_variant: row.brand_variant,
+        });
       }
       return json({
         request_id: row.id,
