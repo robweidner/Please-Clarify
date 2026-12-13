@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isReplyId } from "@/lib/clarify/reply-return";
 import { GRILL_COLUMNS, type Grill } from "@/lib/grills";
+import { coalesceReplyRefresh } from "@/components/hub/reply-refresh";
 import type { Sb } from "@/components/hub/api";
 
 const REPLY_LIMIT = 50;
@@ -20,7 +21,7 @@ export function useClarifyReplies(sb: Sb, userId: string, selection: string) {
   const [history, setHistory] = useState<Grill[] | null>(null);
   const [error, setError] = useState(false);
   const [lookup, setLookup] = useState<{ id: string; row?: Grill; failed?: boolean } | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const requestRefresh = useRef<(() => Promise<void>) | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
 
   const load = useCallback(async () => {
@@ -32,16 +33,16 @@ export function useClarifyReplies(sb: Sb, userId: string, selection: string) {
       if (error || !rows || rows.some((row) => !isSenderReply(row, userId))) throw new Error("Invalid reply history");
       setHistory(rows);
       setError(false);
+      setRefreshVersion((version) => version + 1);
     } catch {
       setError(true);
-    } finally {
-      setRefreshVersion((version) => version + 1);
     }
   }, [sb, userId]);
 
   const needsLookup = isReplyId(selection) && !history?.some((row) => row.id === selection);
+  const canReadSelection = needsLookup && (history !== null || error);
   useEffect(() => {
-    if (!needsLookup || !refreshVersion) {
+    if (!canReadSelection) {
       setLookup(null);
       return;
     }
@@ -57,15 +58,22 @@ export function useClarifyReplies(sb: Sb, userId: string, selection: string) {
         if (!request.signal.aborted) setLookup({ id: selection, failed: true });
       }
     }
-    void read();
-    return () => request.abort();
-  }, [sb, userId, selection, needsLookup, attempt, refreshVersion]);
+    requestRefresh.current = coalesceReplyRefresh(request.signal, read);
+    return () => {
+      request.abort();
+      requestRefresh.current = null;
+    };
+  }, [sb, userId, selection, canReadSelection]);
+
+  useEffect(() => {
+    if (canReadSelection) void requestRefresh.current?.();
+  }, [sb, userId, selection, canReadSelection, refreshVersion]);
 
   const current = needsLookup && lookup?.id === selection ? lookup : null;
   return {
     load, history: history ?? [], ready: history !== null, error,
     selectionLoading: needsLookup && !current, selectionError: !!current?.failed, selectionRow: current?.row,
-    retrySelection: () => { setLookup(null); setAttempt((value) => value + 1); },
+    retrySelection: () => { setLookup(null); void requestRefresh.current?.(); },
     atLimit: history?.length === REPLY_LIMIT,
   };
 }

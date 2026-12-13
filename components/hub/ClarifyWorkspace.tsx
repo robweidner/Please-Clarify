@@ -65,7 +65,7 @@ type Props = {
   onRetry: () => void;
   onSignOut: () => void;
   waitingActions: (row: Grill) => ReactNode;
-  notices?: ReactNode;
+  notices?: (open: (view: View, selection?: string) => void) => ReactNode;
   children: ReactNode;
 };
 
@@ -107,6 +107,10 @@ export default function ClarifyWorkspace({ me, view, selection, fromHistory, sen
 
   function open(next: View, id = "") {
     if (next === view && id === selection) {
+      if (id && id !== "list" && !detail.current && ((!ready && !error) || selectionLoading)) {
+        focusAfter.current = { view: next, selection: id };
+        return;
+      }
       (id && id !== "list" ? detail.current ?? heading.current : heading.current)?.focus();
       return;
     }
@@ -151,7 +155,7 @@ export default function ClarifyWorkspace({ me, view, selection, fromHistory, sen
               <h1 ref={heading} tabIndex={-1}>{labels[view]}</h1>
               {view !== "outbox" && <button type="button" className={styles.primary} onClick={onAsk}>+ Ask</button>}
             </div>
-            {notices}
+            {notices?.(open)}
             {error && <div className={styles.status} role="alert"><p>{ready ? "Couldn’t refresh your questions." : "Couldn’t load your questions."}</p><button type="button" className={styles.link} onClick={onRetry}>Retry</button></div>}
             {replyView && !ready && !error && !selected && <p className={styles.status} role="status">Loading your questions…</p>}
             {answered && selectionLoading && <p className={styles.status} role="status">Loading this reply…</p>}

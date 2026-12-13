@@ -464,9 +464,9 @@ function Hub({ user, sb, clarify }: { user: User; sb: Sb; clarify: boolean }) {
       waitingOnYou={waiting} busy={busy} go={go}
       onAsk={focusBuilder} onFollowUp={followUp} onRetry={refresh}
       onSignOut={async () => { await sb.auth.signOut(); window.location.replace("/"); }}
-      notices={<>
+      notices={(open) => <>
         {flips.length > 0 && <div className="my-4" role="status">
-          <button type="button" className={clarifyStyle.link} onClick={() => { go("answered", flips[0].id); dismiss(flips[0].id); }}>
+          <button type="button" className={clarifyStyle.link} onClick={() => { open("answered", flips[0].id); dismiss(flips[0].id); }}>
             Open new reply
           </button>
           {flips.length > 1 && <button type="button" className={`${clarifyStyle.link} ml-4`} onClick={dismissAll}>Dismiss reply notices</button>}

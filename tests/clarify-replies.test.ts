@@ -1,3 +1,5 @@
+import { coalesceReplyRefresh } from "@/components/hub/reply-refresh";
+
 import { rememberReplyReturn, replyIdFromHash, takeReplyReturn } from "@/lib/clarify/reply-return";
 
 import assert from "node:assert/strict";
@@ -60,4 +62,31 @@ test("sign-in return accepts only a fresh answered UUID and consumes it once", (
   tab.setItem(key, "{broken");
   assert.equal(takeReplyReturn(tab, 201), null);
   assert.equal(storage.size, 0);
+});
+
+test("reply refreshes coalesce without interrupting a read", async () => {
+  const request = new AbortController();
+  const finished: number[] = [];
+  const release: (() => void)[] = [];
+  const refresh = coalesceReplyRefresh(request.signal, async () => {
+    const number = release.length;
+    await new Promise<void>((resolve) => release.push(resolve));
+    if (!request.signal.aborted) finished.push(number);
+  });
+
+  const first = refresh();
+  await Promise.all([refresh(), refresh(), refresh()]);
+  assert.equal(release.length, 1);
+  release[0]();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(finished, [0]);
+  assert.equal(release.length, 2);
+  await Promise.all([refresh(), refresh()]);
+  request.abort();
+  release[1]();
+  await first;
+  await refresh();
+  assert.deepEqual(finished, [0]);
+  assert.equal(release.length, 2);
 });
