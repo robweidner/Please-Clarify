@@ -2,8 +2,9 @@
 // reply that the caller already has. This file sends no request. tests/hosted-check.test.ts tests it.
 
 // The hosted web app has two addresses. Only the Grill Them one has a Please Clarify domain beside it.
+// The rule is the one in supabase/functions/_shared/links.ts, and tests/hosted-check.test.ts runs the
+// two together.
 export const HOSTED_GRILL = /^https:\/\/(www\.)?grillthem\.app$/;
-export const GRILL_ORIGIN = "https://grillthem.app";
 export const CLARIFY_ORIGIN = "https://pleaseclarify.com";
 
 export function hostOf(url) {
@@ -57,15 +58,14 @@ export function refusedStatus(res, kind) {
 }
 
 // Where the links of a new Please Clarify clarification must be. `base` is the address of the web app
-// that the check calls, and `body` is the reply to the create call.
-// The answer page is on the Please Clarify domain only when `base` is the hosted Grill Them address.
-// The two API addresses are on the hosted Grill Them address then. With any other `base`, all three
-// links are on `base`.
+// that the check calls. It must be the BASE_URL of the service, because the grill function builds each
+// link from that value. `body` is the reply to the create call.
+// The two API addresses are always on `base`, with www when `base` has it. The answer page is on the
+// Please Clarify domain when `base` is the hosted Grill Them address, and on `base` in every other case.
 export function clarifyLinks(base, body) {
   const reply = isRecord(body) ? body : {};
-  const hosted = HOSTED_GRILL.test(base);
-  const pageBase = hosted ? CLARIFY_ORIGIN : base;
-  const apiBase = hosted ? GRILL_ORIGIN : base;
+  const pageBase = HOSTED_GRILL.test(base) ? CLARIFY_ORIGIN : base;
+  const apiBase = base;
   const page = typeof reply.answer_page_url === "string" ? reply.answer_page_url : "";
   const api = [reply.answer_url, reply.status_url].map((url) => (typeof url === "string" ? url : ""));
   const pageOk = typeof reply.request_id === "string" && reply.request_id !== "" && page.startsWith(`${pageBase}/a/${reply.request_id}?t=`);
@@ -89,11 +89,16 @@ export function answerFieldsIn(json) {
   return ANSWER_FIELDS.filter((key) => has(json, key));
 }
 
+// The fields that hold what the asker asked. `questions` is the structured form of the same content.
+// The waiting reply for the answer token has them. The answered reply has none of them.
+export const QUESTION_FIELDS = ["question", "questions", "context", "options"];
+
 // The status reply for the answer token of a Please Clarify clarification, in the state `state`.
-// It must name the brand. After the answer, it must hold no answer field, with or without a value.
+// It must name the brand. After the answer, it must hold no answer field and no question field, with
+// or without a value. `leaked` names each such field that the reply holds.
 export function clarifyStatus(reply, state) {
   const json = isRecord(reply?.json) ? reply.json : {};
-  const leaked = state === "answered" ? answerFieldsIn(json) : [];
+  const leaked = state === "answered" ? [...answerFieldsIn(json), ...QUESTION_FIELDS.filter((key) => has(json, key))] : [];
   const pass = Boolean(reply) && !reply.error && reply.status === 200 && json.status === state && json.brand_variant === "please-clarify" && leaked.length === 0;
   return { pass, leaked };
 }

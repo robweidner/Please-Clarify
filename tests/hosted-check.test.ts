@@ -15,8 +15,10 @@ import ClarifyLanding from "@/components/ClarifyLanding";
 import { SAMPLES, clientWorkSampleId, sampleById } from "@/lib/clarify/samples";
 import { resolveBrand } from "@/lib/cloud/brand";
 import {
-  ANSWER_FIELDS, NO_CREDENTIAL_DETAIL, ROW_FIELDS, answerFieldsIn, clarifyLinks, clarifyStatus, refusedStatus,
+  ANSWER_FIELDS, NO_CREDENTIAL_DETAIL, QUESTION_FIELDS, ROW_FIELDS, answerFieldsIn, clarifyLinks, clarifyStatus, refusedStatus,
 } from "../scripts/answer-link-checks.mjs";
+// The link rule of the grill function itself. The file has no import and reads no environment.
+import { GRILL_SITE, answerPageUrl, siteBase } from "../supabase/functions/_shared/links";
 import { cardLabel, sampleCards } from "../scripts/clarify-samples.mjs";
 import { clarifySurface, hasPricing } from "../scripts/clarify-surface.mjs";
 
@@ -227,37 +229,85 @@ describe("hosted check of a refused status reply", () => {
 
 describe("hosted check of the links of a Please Clarify clarification", () => {
   const id = "0b0e3a52-6f5e-4f2e-9f5b-2f1f6f0b7c11";
+  // A reply with the page on one address and both API addresses on another.
   const created = (page: string, api: string) => ({
     request_id: id, answer_page_url: `${page}/a/${id}?t=token`, answer_url: `${api}/api/answer`, status_url: `${api}/api/status?id=${id}&r=read`,
   });
+  // The three links as the grill function builds them for one value of BASE_URL: the two API addresses
+  // from siteBase, and the answer link from answerPageUrl. Both come from the function's own file.
+  const built = (baseUrl: string | undefined, brand = "please-clarify") => {
+    const base = siteBase(baseUrl);
+    return { request_id: id, answer_url: `${base}/api/answer`, status_url: `${base}/api/status?id=${id}&r=read`, answer_page_url: answerPageUrl(brand, id, "token", baseUrl) };
+  };
+  // The address that the check calls for that service. scripts/eval.mjs removes one slash at the end.
+  const evalBase = (baseUrl: string | undefined) => (baseUrl || GRILL_SITE).replace(/\/$/, "");
 
-  it("passes on the hosted service: the page on pleaseclarify.com, both API addresses on grillthem.app", () => {
-    for (const base of ["https://grillthem.app", "https://www.grillthem.app"]) {
-      assert.deepEqual(clarifyLinks(base, created("https://pleaseclarify.com", "https://grillthem.app")), {
-        pass: true, pageOk: true, apiOk: true, pageHost: "pleaseclarify.com", expectedPageHost: "pleaseclarify.com",
-        apiHosts: ["grillthem.app", "grillthem.app"], expectedApiHost: "grillthem.app",
-      }, base);
+  it("builds its replies as the grill function does", () => {
+    const source = readFileSync(new URL("../supabase/functions/grill/index.ts", import.meta.url), "utf8");
+    for (const line of [
+      'import { answerPageUrl, siteBase } from "../_shared/links.ts";',
+      "const base = siteBase(baseUrl);",
+      "const answer_url = `${base}/api/answer`;",
+      "const status_url = `${base}/api/status?id=${row.id}&r=${read_token}`;",
+      "const answer_page_url = answerPageUrl(brand_variant, row.id, token, baseUrl);",
+    ]) assert.equal(source.split(line).length, 2, line);
+  });
+
+  it("passes for the links that the grill function builds, for each BASE_URL of the service", () => {
+    const cases: [string | undefined, string, string][] = [
+      // BASE_URL, host of the answer page, host of the API addresses
+      [undefined, "pleaseclarify.com", "grillthem.app"],
+      ["", "pleaseclarify.com", "grillthem.app"],
+      ["https://grillthem.app", "pleaseclarify.com", "grillthem.app"],
+      ["https://grillthem.app/", "pleaseclarify.com", "grillthem.app"],
+      ["https://www.grillthem.app", "pleaseclarify.com", "www.grillthem.app"],
+      ["https://www.grillthem.app/", "pleaseclarify.com", "www.grillthem.app"],
+      ["http://localhost:3000", "localhost:3000", "localhost:3000"],
+      ["https://ask.example.com", "ask.example.com", "ask.example.com"],
+      ["https://ask.example.com/", "ask.example.com", "ask.example.com"],
+    ];
+    for (const [baseUrl, page, api] of cases) {
+      assert.deepEqual(clarifyLinks(evalBase(baseUrl), built(baseUrl)), {
+        pass: true, pageOk: true, apiOk: true, pageHost: page, expectedPageHost: page, apiHosts: [api, api], expectedApiHost: api,
+      }, JSON.stringify(baseUrl));
     }
   });
 
-  it("passes on a deployment with its own address when every link is on that address", () => {
-    for (const base of ["http://localhost:3000", "https://ask.example.com"]) {
-      const links = clarifyLinks(base, created(base, base));
-      assert.deepEqual({ pass: links.pass, page: links.pageHost, api: links.expectedApiHost }, { pass: true, page: new URL(base).host, api: new URL(base).host }, base);
+  it("keeps www on the API addresses when the service has it", () => {
+    const www = "https://www.grillthem.app";
+    const bare = "https://grillthem.app";
+    const links = built(www);
+    assert.equal(links.answer_url, "https://www.grillthem.app/api/answer");
+    assert.equal(links.status_url, `https://www.grillthem.app/api/status?id=${id}&r=read`);
+    assert.equal(links.answer_page_url, `https://pleaseclarify.com/a/${id}?t=token`);
+    assert.equal(clarifyLinks(www, links).pass, true);
+    // The check and the service must name the same address. With or without www is a different origin.
+    for (const [base, service] of [[www, bare], [bare, www]]) {
+      const mixed = clarifyLinks(base, built(service));
+      assert.deepEqual({ pass: mixed.pass, pageOk: mixed.pageOk, apiOk: mixed.apiOk, expected: mixed.expectedApiHost }, { pass: false, pageOk: true, apiOk: false, expected: new URL(base).host }, base);
+    }
+  });
+
+  it("fails for the links of a Grill Them clarification, which stay on the web app", () => {
+    for (const baseUrl of ["https://grillthem.app", "https://www.grillthem.app"]) {
+      const links = clarifyLinks(evalBase(baseUrl), built(baseUrl, "grill-them"));
+      assert.deepEqual({ pass: links.pass, pageOk: links.pageOk, apiOk: links.apiOk }, { pass: false, pageOk: false, apiOk: true }, baseUrl);
     }
   });
 
   it("fails for an API address on any host but the expected one", () => {
-    const hosted = "https://grillthem.app";
     const page = "https://pleaseclarify.com";
-    for (const api of ["https://pleaseclarify.com", "https://www.grillthem.app", "https://example.com", "https://grillthem.app.example.com", "http://grillthem.app", "https://grillthem.app:8443"]) {
-      const both = clarifyLinks(hosted, created(page, api));
-      assert.deepEqual({ pass: both.pass, pageOk: both.pageOk, apiOk: both.apiOk }, { pass: false, pageOk: true, apiOk: false }, api);
-      // One wrong address is enough.
-      assert.equal(clarifyLinks(hosted, { ...created(page, hosted), answer_url: `${api}/api/answer` }).pass, false, api);
-      assert.equal(clarifyLinks(hosted, { ...created(page, hosted), status_url: `${api}/api/status?id=${id}&r=read` }).pass, false, api);
+    const wrong = ["https://pleaseclarify.com", "https://example.com", "https://grillthem.app.example.com", "http://grillthem.app", "https://grillthem.app:8443"];
+    for (const [hosted, other] of [["https://grillthem.app", "https://www.grillthem.app"], ["https://www.grillthem.app", "https://grillthem.app"]]) {
+      for (const api of [...wrong, other]) {
+        const both = clarifyLinks(hosted, created(page, api));
+        assert.deepEqual({ pass: both.pass, pageOk: both.pageOk, apiOk: both.apiOk }, { pass: false, pageOk: true, apiOk: false }, `${hosted} ${api}`);
+        // One wrong address is enough.
+        assert.equal(clarifyLinks(hosted, { ...created(page, hosted), answer_url: `${api}/api/answer` }).pass, false, `${hosted} ${api}`);
+        assert.equal(clarifyLinks(hosted, { ...created(page, hosted), status_url: `${api}/api/status?id=${id}&r=read` }).pass, false, `${hosted} ${api}`);
+      }
     }
-    assert.equal(clarifyLinks("https://ask.example.com", created("https://ask.example.com", hosted)).pass, false);
+    assert.equal(clarifyLinks("https://ask.example.com", created("https://ask.example.com", "https://grillthem.app")).pass, false);
   });
 
   it("fails for a missing API address", () => {
@@ -283,8 +333,20 @@ describe("hosted check of the links of a Please Clarify clarification", () => {
 });
 
 describe("hosted check of the status reply for the answer token", () => {
+  // The two replies of supabase/functions/status/index.ts to the holder of the answer token.
   const answered = { request_id: "id-1", status: "answered", asker: "Maya", answered_at: "2026-12-12T00:00:00Z", brand_variant: "please-clarify" };
-  const waiting = { request_id: "id-1", status: "pending", asker: "Maya", question: "Which day works?", options: ["Tuesday", "Thursday"], brand_variant: "please-clarify" };
+  const waiting = {
+    request_id: "id-1", status: "pending", questions: null, parent_grill_id: null, buddy_id: null, brand_variant: "please-clarify",
+    asker: "Maya", question: "Which day works?", context: "For the Hartwell kitchen.", options: ["Tuesday", "Thursday"], expires_at: "2026-12-13T00:00:00Z",
+  };
+
+  it("knows the answered reply of the status function for the answer token", () => {
+    const source = readFileSync(new URL("../supabase/functions/status/index.ts", import.meta.url), "utf8");
+    const block = source.match(/if \(isRecipient\) \{\s+if \(status === "answered"\) \{\s+return json\(\{([^}]*)\}\);/)?.[1] ?? "";
+    const fields = [...block.matchAll(/^\s+([a-z_]+)[:,]/gm)].map((m) => m[1]);
+    assert.deepEqual(fields, Object.keys(answered));
+    for (const field of [...ANSWER_FIELDS, ...QUESTION_FIELDS]) assert.ok(!fields.includes(field), field);
+  });
 
   it("passes for the waiting reply and for the answered reply as the status function sends them", () => {
     assert.deepEqual(clarifyStatus(reply(200, waiting), "pending"), { pass: true, leaked: [] });
@@ -300,6 +362,20 @@ describe("hosted check of the status reply for the answer token", () => {
     }
     assert.deepEqual(answerFieldsIn({ answers: {}, answer: "x", answered_by: "Dana", asker: "Maya" }), ["answer", "answers", "answered_by"]);
     for (const body of [null, undefined, "answers", 7]) assert.deepEqual(answerFieldsIn(body), [], JSON.stringify(body));
+  });
+
+  it("fails when the answered reply holds the question, the context or the options", () => {
+    assert.deepEqual(QUESTION_FIELDS, ["question", "questions", "context", "options"]);
+    for (const field of QUESTION_FIELDS) {
+      for (const value of ["Which day works?", ["Tuesday", "Thursday"], [{ id: "day", prompt: "Which day works?" }], null, "", []]) {
+        assert.deepEqual(clarifyStatus(reply(200, { ...answered, [field]: value }), "answered"), { pass: false, leaked: [field] }, `${field} ${JSON.stringify(value)}`);
+      }
+    }
+    // An answered reply that still has every field of the waiting reply names each one.
+    const stale = clarifyStatus(reply(200, { ...waiting, status: "answered", answer: "Thursday" }), "answered");
+    assert.deepEqual(stale, { pass: false, leaked: ["answer", "question", "questions", "context", "options"] });
+    // The waiting reply needs these fields, so the same check does not refuse them there.
+    assert.deepEqual(clarifyStatus(reply(200, waiting), "pending"), { pass: true, leaked: [] });
   });
 
   it("fails without the brand, with another state, another status or a failed call", () => {

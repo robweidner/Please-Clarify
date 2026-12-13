@@ -1021,7 +1021,7 @@ async function main() {
     );
     const steps = [
       ["Please Clarify waiting reply names the brand", "GET /api/status?id=&t=", "pending"],
-      ["Please Clarify answered reply names the brand and holds no answer", "GET /api/status?id=&t= (after answer)", "answered"],
+      ["Please Clarify answered reply names the brand and holds no answer and no question", "GET /api/status?id=&t= (after answer)", "answered"],
     ];
     if (!created) {
       for (const [name, target] of steps) record(name, target, { status: 0, ms: 0, error: true, text: "" }, false, "skipped: create failed");
@@ -1030,7 +1030,7 @@ async function main() {
         if (state === "answered") await postAnswer(body.request_id, token, "Thursday");
         const reply = await hit("GET", statusUrl(body.request_id, { t: token }));
         const { pass: ok, leaked } = clarifyStatus(reply, state);
-        record(name, target, reply, ok, ok ? `200 ${state}; brand_variant=please-clarify` : `status=${reply.json?.status}; brand_variant=${JSON.stringify(reply.json?.brand_variant)}; answer fields: ${leaked.join(", ") || "(none)"}; ${DEPLOY_HINT} :: ${snippet(reply.text)}`);
+        record(name, target, reply, ok, ok ? `200 ${state}; brand_variant=please-clarify` : `status=${reply.json?.status}; brand_variant=${JSON.stringify(reply.json?.brand_variant)}; fields that must be absent: ${leaked.join(", ") || "(none)"}; ${DEPLOY_HINT} :: ${snippet(reply.text)}`);
       }
     }
   }
