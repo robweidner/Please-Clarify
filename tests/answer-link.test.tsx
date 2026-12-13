@@ -11,10 +11,10 @@ import type { AnswerLink } from "@/app/a/[id]/useAnswerLink";
 import { REVIEW_STATES, reviewInfo, reviewOpen, reviewState, type ReviewEnv } from "@/app/a/review/states";
 import ClarifyAnswer, { ClientSettled } from "@/components/clarify/ClarifyAnswer";
 import { BRAND_TITLE, NEUTRAL_THEME, NEUTRAL_TITLE, hasCredentials, knownBrand, readReply, type Info } from "@/lib/answer-link";
-import { PREVIEW_SIZE, isPreviewFirstName, previewFirstName, previewLines, previewMetadata, previewTitle } from "@/lib/clarify/preview";
+import { PREVIEW_SIZE, isPreviewFirstName, previewLines, previewMetadata, previewTitle } from "@/lib/clarify/preview";
 import { PreviewCard } from "@/lib/clarify/preview-card";
 import { functionsUrl } from "@/lib/cloud/functions-url";
-import { readPreviewFirstName } from "@/lib/cloud/preview-name";
+import { fetchPreviewFirstName } from "@/lib/cloud/preview-name";
 
 function link(info: Info | null, extra: Partial<AnswerLink> = {}): AnswerLink {
   return { info, loadErr: false, unavailable: false, load: () => {}, state: "idle", sent: "", error: "", submit: async () => false, ...extra };
@@ -464,33 +464,6 @@ describe("link preview of a Please Clarify answer link", () => {
     }
   });
 
-  it("takes a first name only with the permission of the asker", () => {
-    for (const asker of ["Maya", "Maya Okafor", "Rob's AI", "maya@example.com"]) {
-      assert.equal(previewFirstName(asker, false), null, asker);
-      // Only the value true is a permission.
-      for (const loose of [undefined, null, 1, "true", "yes", {}]) assert.equal(previewFirstName(asker, loose as unknown as boolean), null, asker);
-    }
-  });
-
-  it("takes only the first name, and only when the text is clearly a name", () => {
-    assert.equal(previewFirstName("Maya", true), "Maya");
-    assert.equal(previewFirstName("  Maya   Okafor ", true), "Maya");
-    assert.equal(previewFirstName("Anne-Marie Smith", true), "Anne-Marie");
-    assert.equal(previewFirstName("Zoë Brontë", true), "Zoë");
-    assert.equal(previewFirstName("D’Arcy Wren", true), "D’Arcy");
-    // A letter and a combining accent are one letter of the name.
-    assert.equal(previewFirstName("Zoe\u0308 Brontë", true), "Zoë");
-    // An agent that asks for a person: the person.
-    assert.equal(previewFirstName("Rob's AI", true), "Rob");
-    for (const asker of [
-      "", "   ", null, undefined, "M", "maya@example.com", "Maya <maya@example.com>", "https://example.com/maya", "example.com/maya",
-      "Maya2", "007", "AI", "MCP agent", "an assistant", "Dr. Okafor", "Maya, Hartwell kitchen", "<b>Maya</b>", "Maya\nOkafor: the kitchen",
-      "Abcdefghijklmnopqrstuvwxyz", "-Maya", "Maya-", "名前", "Майя", "😀",
-    ]) assert.equal(previewFirstName(asker, true), null, JSON.stringify(asker));
-    // Text that is not a string is no name.
-    for (const asker of [7, true, {}, ["Maya"]]) assert.equal(previewFirstName(asker as unknown as string, true), null, JSON.stringify(asker));
-  });
-
   it("knows one first name from every other text", () => {
     for (const name of NAMES) assert.equal(isPreviewFirstName(name), true, name);
     for (const text of NOT_NAMES) assert.equal(isPreviewFirstName(text), false, JSON.stringify(text));
@@ -510,7 +483,7 @@ describe("link preview of a Please Clarify answer link", () => {
     const check = new RegExp(pattern);
     for (const text of [...NAMES, ...NOT_NAMES]) assert.equal(check.test(text), isPreviewFirstName(text), JSON.stringify(text));
     // The grill function fills the column with the shared rule, and the preview function checks with it.
-    assert.match(source("../supabase/functions/grill/index.ts"), /import \{ previewFirstName \} from "\.\.\/_shared\/preview-name\.ts";/);
+    assert.match(source("../supabase/functions/grill/index.ts"), /import \{ isPreviewFirstName \} from "\.\.\/_shared\/preview-name\.ts";/);
     assert.match(source("../supabase/functions/preview/index.ts"), /import \{ isPreviewFirstName \} from "\.\.\/_shared\/preview-name\.ts";/);
   });
 
@@ -569,13 +542,13 @@ describe("read of the first name for a link preview", () => {
 
   it("gives the first name that the preview function names", async () => {
     const { run, calls } = fetcher(json({ first_name: "Maya" }));
-    assert.equal(await readPreviewFirstName(ID, run, BASE), "Maya");
+    assert.equal(await fetchPreviewFirstName(ID, run, BASE), "Maya");
     assert.equal(calls.length, 1);
   });
 
   it("sends the id and nothing else, by GET, with no credential", async () => {
     const { run, calls } = fetcher(json({ first_name: "Maya" }));
-    await readPreviewFirstName(ID, run, BASE);
+    await fetchPreviewFirstName(ID, run, BASE);
     assert.equal(calls[0].url, `${BASE}/preview?id=${ID}`);
     const init = calls[0].init ?? {};
     assert.equal(init.method, undefined);
@@ -585,13 +558,13 @@ describe("read of the first name for a link preview", () => {
     assert.equal(init.redirect, "error");
     assert.ok(init.signal instanceof AbortSignal);
     // The one thing that a caller must give is the id, so the function has no place for a token.
-    assert.equal(readPreviewFirstName.length, 1);
+    assert.equal(fetchPreviewFirstName.length, 1);
   });
 
   it("sends no request for text that is not an id", async () => {
     const { run, calls } = fetcher(json({ first_name: "Maya" }));
     for (const id of ["", "id-1", "fictional-fixture", "review", `${ID}x`, ` ${ID}`, `${ID}&t=secret`, `${ID}/../status`, `${ID}?id=other`, "is.null", "../x?t=secret#y"])
-      assert.equal(await readPreviewFirstName(id, run, BASE), null, JSON.stringify(id));
+      assert.equal(await fetchPreviewFirstName(id, run, BASE), null, JSON.stringify(id));
     assert.equal(calls.length, 0);
   });
 
@@ -619,7 +592,7 @@ describe("read of the first name for a link preview", () => {
     ];
     for (const [why, reply] of replies) {
       const { run, calls } = fetcher(reply);
-      assert.equal(await readPreviewFirstName(ID, run, BASE), null, why);
+      assert.equal(await fetchPreviewFirstName(ID, run, BASE), null, why);
       assert.equal(calls.length, 1, why);
     }
   });
@@ -659,5 +632,48 @@ describe("read of the first name for a link preview", () => {
     // On a host that is not pleaseclarify.*, neither one asks for a name: the check of the host comes first.
     assert.ok(preview.indexOf("isClarifyHost") < preview.indexOf("readPreviewFirstName"));
     assert.ok(image.indexOf("if (isClarifyHost") < image.indexOf("return new ImageResponse("));
+  });
+});
+
+describe("owner confirmation endpoint", () => {
+  it("verifies the session, scopes reads, writes and clears to its owner, and requires confirmation", async t => {
+    const { GET, PUT, DELETE } = await import("@/app/api/preview-name/route");
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      const url = new URL(req.url);
+      assert.equal(url.hostname, "preview.test");
+      if (url.pathname === "/auth/v1/user") {
+        const token = req.headers.get("authorization");
+        if (token !== "Bearer session-a") return Response.json({ message: "invalid" }, { status: 401 });
+        return Response.json({ id: "owner-a" });
+      }
+      assert.equal(url.pathname, "/rest/v1/confirmed_preview_names");
+      if (req.method === "POST") {
+        assert.deepEqual(await req.json(), { owner_id: "owner-a", first_name: "Maya" });
+        return new Response(null, { status: 201 });
+      }
+      assert.equal(url.searchParams.get("owner_id"), "eq.owner-a");
+      return req.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json([{ first_name: "Maya" }]);
+    });
+    const before = { ...process.env };
+    try {
+      process.env.SUPABASE_URL = "https://preview.test";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+      const request = (data?: unknown, token = "session-a") => new Request("http://localhost/api/preview-name?owner_id=other", {
+        method: data ? "PUT" : "GET", headers: { authorization: `Bearer ${token}` },
+        body: data ? JSON.stringify(data) : undefined,
+      });
+      assert.equal((await GET(request(undefined, "gt_live_agent"))).status, 401);
+      assert.equal((await PUT(request({ first_name: "Maya" }))).status, 400);
+      assert.equal((await PUT(request({ first_name: "Maya Okafor", confirmed: true }))).status, 400);
+      assert.equal((await PUT(request({ first_name: "Maya", owner_id: "other", confirmed: true }))).status, 200);
+      assert.deepEqual(await (await GET(request())).json(), { first_name: "Maya" });
+      assert.deepEqual(await (await DELETE(request())).json(), { first_name: null });
+    } finally {
+      for (const key of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
+        if (before[key] === undefined) delete process.env[key];
+        else process.env[key] = before[key];
+      }
+    }
   });
 });

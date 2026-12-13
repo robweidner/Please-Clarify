@@ -298,8 +298,11 @@ try {
     return address.startsWith(origin) ? get(host, "https", address.slice(origin.length).replace(/&amp;/g, "&")) : { status: 0, headers: {}, body: Buffer.alloc(0) };
   };
   {
-    const withToken = (await get(CLARIFY, "https", `/a/${NAMED}?t=fixture-token`)).body.toString();
-    const noToken = (await get(CLARIFY, "https", `/a/${NAMED}`)).body.toString();
+    const tokenPage = await get(CLARIFY, "https", `/a/${NAMED}?t=fixture-token`);
+    const barePage = await get(CLARIFY, "https", `/a/${NAMED}`);
+    check("both named preview pages return 200", tokenPage.status === 200 && barePage.status === 200);
+    const withToken = tokenPage.body.toString();
+    const noToken = barePage.body.toString();
     check(`${CLARIFY} names the asker in the preview of a link that has a name`,
       titlesOf(withToken).every((t) => t === NAMED_TITLE) && metaOf(withToken, "property", "og:description") === "One question, a few choices. No app and no account.",
       previewOf(withToken));
@@ -310,7 +313,7 @@ try {
     const og = await imageOf(CLARIFY, withToken, "og:image");
     const tw = await imageOf(CLARIFY, withToken, "twitter:image");
     checkPng(`${CLARIFY}/a/<named>/opengraph-image`, og);
-    check(`${CLARIFY}/a/<named>/twitter-image matches /opengraph-image`, og.status === 200 && og.body.equals(tw.body), `${sha(og.body)} vs ${sha(tw.body)}`);
+    check(`${CLARIFY}/a/<named>/twitter-image matches /opengraph-image`, og.status === 200 && tw.status === 200 && og.body.equals(tw.body), `${sha(og.body)} vs ${sha(tw.body)}`);
     check(`${CLARIFY} preview image of a link that has a name is not the anonymous one`, og.status === 200 && Boolean(previews[CLARIFY]) && !og.body.equals(previews[CLARIFY]), `sha ${sha(og.body)}`);
     const review = await get(CLARIFY, "https", "/a/review/link-preview?name=Maya", undefined, preview);
     check(`${CLARIFY} preview image of a link that has a name is the reviewed named picture`, review.status === 200 && og.body.equals(review.body), `${sha(og.body)} vs ${sha(review.body)}`);
@@ -318,8 +321,9 @@ try {
     check(`${CLARIFY} preview image of a link that has a name is the same with a token in the address`, tokened.status === 200 && tokened.body.equals(og.body), `status ${tokened.status}, sha ${sha(tokened.body)}`);
 
     for (const [why, id] of [["no name", UNKNOWN], ["a failed read", FAILING], ["a value that is not a first name", NOT_A_NAME], ["a late reply", SLOW]]) {
-      const html = (await get(CLARIFY, "https", `/a/${id}?t=fixture-token`)).body.toString();
-      check(`${CLARIFY} gives the anonymous preview text for ${why}`, titlesOf(html).every((t) => t === ANONYMOUS_TITLE) && !html.includes("Maya") && !html.includes("example.com"), previewOf(html));
+      const page = await get(CLARIFY, "https", `/a/${id}?t=fixture-token`);
+      const html = page.body.toString();
+      check(`${CLARIFY} gives the anonymous preview text for ${why}`, page.status === 200 && titlesOf(html).every((t) => t === ANONYMOUS_TITLE) && !html.includes("Maya") && !html.includes("example.com"), previewOf(html));
       const image = await get(CLARIFY, "https", `/a/${id}/opengraph-image`);
       check(`${CLARIFY} gives the anonymous preview image for ${why}`, image.status === 200 && Boolean(previews[CLARIFY]) && image.body.equals(previews[CLARIFY]), `status ${image.status}, sha ${sha(image.body)}`);
     }

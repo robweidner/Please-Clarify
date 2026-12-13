@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // A chat app waits a few seconds for a page. A slow read must not cost the whole preview.
 const TIMEOUT_MS = 2500;
 
-export async function readPreviewFirstName(id: string, fetcher: typeof fetch = fetch, base = functionsUrl()): Promise<string | null> {
+export async function fetchPreviewFirstName(id: string, fetcher: typeof fetch = fetch, base = functionsUrl()): Promise<string | null> {
   if (!UUID.test(id)) return null;
   try {
     const res = await fetcher(`${base}/preview?id=${id}`, {
@@ -33,4 +33,24 @@ export async function readPreviewFirstName(id: string, fetcher: typeof fetch = f
   } catch {
     return null;
   }
+}
+
+// The page and image routes can run in different processes. Within one process,
+// reuse the same lookup for a short window, including while it is in flight.
+const recent = new Map<string, Promise<string | null>>();
+let started = 0;
+
+export function readPreviewFirstName(id: string): Promise<string | null> {
+  if (!UUID.test(id)) return Promise.resolve(null);
+  if (Date.now() - started >= 10_000) {
+    recent.clear();
+    started = Date.now();
+  }
+  const key = id.toLowerCase();
+  const existing = recent.get(key);
+  if (existing) return existing;
+  if (recent.size >= 128) return Promise.resolve(null);
+  const pending = fetchPreviewFirstName(key);
+  recent.set(key, pending);
+  return pending;
 }

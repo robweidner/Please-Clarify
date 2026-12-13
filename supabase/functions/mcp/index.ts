@@ -82,7 +82,7 @@ const TOOLS = [
         public_first_name: {
           type: "boolean",
           description:
-            "Set true only when the asker said that the public link preview may show their first name. The preview is public: every chat app and every person that gets the link can read it. It works only for a please-clarify clarification that you send with an API key, and only when asker holds a first name. The result has preview_first_name: the name that the preview shows, or null for the anonymous preview. Default false.",
+            "Set true only when the asker said that the public link preview may show their first name. The preview is public: every chat app and every person that gets the link can read it. It works only for a please-clarify clarification that you send with an API key, and only when the account owner has confirmed a first name at /settings/preview-name. The result has preview_first_name: the name that the preview shows, or null for the anonymous preview. Default false.",
         },
       },
       anyOf: [{ required: ["question"] }, { required: ["questions"] }],
@@ -153,7 +153,7 @@ async function callTool(
         "brand_variant",
         "public_first_name",
       ]
-    ) if (a[k] != null) body[k] = a[k];
+    ) if (a[k] != null || (k === "public_first_name" && Object.hasOwn(a, k))) body[k] = a[k];
     // The grill function sees this function as the caller. Pass on the real caller address for the create limit.
     const r = await fetch(`${FN}/grill`, {
       method: "POST",

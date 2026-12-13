@@ -28,6 +28,11 @@ const named = { ...ask, brand_variant: "please-clarify", public_first_name: true
 // Text of the row that a preview must never hold.
 const PRIVATE = ["Okafor", "first call", "Monday", "Tuesday", "Hartwell", "Dana", "please-clarify", "pending", "answered"];
 
+function resetWithName() {
+  reset();
+  tables.confirmed_preview_names.push({ owner_id: ASKER, first_name: "Maya" });
+}
+
 const session = () => ({ authorization: "Bearer " + addSession(ASKER) });
 async function preview(query: string, init: RequestInit = {}) {
   const res = await call("preview" + query, init);
@@ -36,7 +41,7 @@ async function preview(query: string, init: RequestInit = {}) {
 const ANONYMOUS = '{"first_name":null}';
 
 Deno.test("a create stores the first name of the asker only with the permission, an account and the Please Clarify brand", async () => {
-  reset();
+  resetWithName();
   // The permission, an account by session, the Please Clarify brand.
   const bySession = await create(named, session());
   assertEquals(bySession.status, 201, "status with a session");
@@ -52,7 +57,6 @@ Deno.test("a create stores the first name of the asker only with the permission,
   const anonymous: [string, Record<string, unknown>, Record<string, string>][] = [
     ["no permission named", { ...named, public_first_name: undefined }, session()],
     ["the permission is false", { ...named, public_first_name: false }, session()],
-    ["the permission is null", { ...named, public_first_name: null }, session()],
     ["no account", named, {}],
     ["no brand named", { ...named, brand_variant: undefined }, session()],
     ["a Grill Them clarification", { ...named, brand_variant: "grill-them" }, session()],
@@ -70,45 +74,22 @@ Deno.test("a create stores the first name of the asker only with the permission,
 });
 
 Deno.test("a create stores one first name and never the rest of the asker text", async () => {
-  reset();
-  const stored: [string, string | null][] = [
-    ["Maya", "Maya"],
-    ["  Maya   Okafor ", "Maya"],
-    ["Anne-Marie Smith", "Anne-Marie"],
-    ["Zoë Brontë", "Zoë"],
-    // The letter e and a combining accent: the stored name has the one letter.
-    ["Zoë Brontë", "Zoë"],
-    ["D’Arcy Wren", "D’Arcy"],
-    // An agent that asks for a person: the person.
-    ["Rob's AI", "Rob"],
-    // Text that is not clearly a first name: the create works and the preview stays anonymous.
-    ["maya@example.com", null],
-    ["Maya <maya@example.com>", null],
-    ["https://example.com/maya", null],
-    ["Maya2", null],
-    ["M", null],
-    ["MCP agent", null],
-    ["an assistant", null],
-    ["Dr. Okafor", null],
-    ["Maya, Hartwell kitchen", null],
-    ["<b>Maya</b>", null],
-    ["Abcdefghijklmnopqrstuvwxyz", null],
-    ["名前", null],
-    ["Майя", null],
-  ];
-  for (const [asker, name] of stored) {
-    const res = await create({ ...named, asker }, session());
-    assertEquals(res.status, 201, `${JSON.stringify(asker)}: status`);
-    assertEquals(res.json.preview_first_name, name, `${JSON.stringify(asker)}: reply`);
-    assertEquals(tables.grills.at(-1)!.preview_first_name ?? null, name, `${JSON.stringify(asker)}: row`);
-    // The asker text itself is stored as before. The answer page shows it to the recipient.
-    assertEquals(tables.grills.at(-1)!.asker, asker, `${JSON.stringify(asker)}: asker`);
+  resetWithName();
+  for (const asker of ["Client Acme", "Okafor", "Rob’s agent", "MCP agent", "Other Person"]) {
+    const res = await create({ ...named, asker, first_name: "Other", asker_user_id: "other" }, session());
+    assertEquals(res.json.preview_first_name, "Maya", asker);
+    assertEquals(tables.grills.at(-1)!.asker, asker, "legacy private label");
   }
+  const other = await create(named, { authorization: "Bearer " + addSession(crypto.randomUUID()) });
+  assertEquals(other.json.preview_first_name, null, "no confirmation for this account");
+  tables.confirmed_preview_names.length = 0;
+  assertEquals((await create(named, session())).json.preview_first_name, null, "after clearing");
+  assertEquals(tables.grills[0].preview_first_name, "Maya", "existing snapshot");
 });
 
 Deno.test("a permission that is not true or false is refused, and nothing is made", async () => {
-  reset();
-  for (const value of ["true", "yes", 1, 0, {}, [], "Maya"]) {
+  resetWithName();
+  for (const value of [null, "true", "yes", 1, 0, {}, [], "Maya"]) {
     const res = await create({ ...named, public_first_name: value }, session());
     assertEquals(res.status, 400, `${JSON.stringify(value)}: status`);
     assertEquals(res.json.error, "invalid_public_first_name", `${JSON.stringify(value)}: error`);
@@ -118,7 +99,7 @@ Deno.test("a permission that is not true or false is refused, and nothing is mad
 });
 
 Deno.test("the preview function gives the first name and nothing else", async () => {
-  reset();
+  resetWithName();
   const made = await create(named, session());
   const id = String(made.json.request_id);
   const res = await preview(`?id=${id}`);
@@ -130,10 +111,11 @@ Deno.test("the preview function gives the first name and nothing else", async ()
 });
 
 Deno.test("every id with no stored name gets the same reply as an id with no clarification", async () => {
-  reset();
+  resetWithName();
   const noPermission = await create({ ...named, public_first_name: false }, session());
   const noAccount = await create(named);
   const grillThem = await create({ ...named, brand_variant: "grill-them" }, session());
+  tables.confirmed_preview_names.length = 0;
   const noName = await create({ ...named, asker: "MCP agent" }, session());
   const queries: [string, string][] = [
     ["an id with no clarification", `?id=${crypto.randomUUID()}`],
@@ -157,7 +139,7 @@ Deno.test("every id with no stored name gets the same reply as an id with no cla
 });
 
 Deno.test("a preview read takes no token, uses up no token and changes nothing", async () => {
-  reset();
+  resetWithName();
   const made = await create(named, session());
   const id = String(made.json.request_id);
   const before = JSON.stringify(tables.grills);
@@ -184,7 +166,7 @@ Deno.test("a preview read takes no token, uses up no token and changes nothing",
 
 Deno.test("the preview keeps the name in every state of the clarification", async () => {
   for (const state of ["pending", "answered", "expired", "past its time"]) {
-    reset();
+    resetWithName();
     const made = await create(named, session());
     const row = tables.grills[0];
     if (state === "answered") Object.assign(row, { status: "answered", answer: "Tuesday", answered_by: "Dana" });
@@ -197,18 +179,18 @@ Deno.test("the preview keeps the name in every state of the clarification", asyn
 });
 
 Deno.test("a stored value that is not one first name gives the anonymous reply", async () => {
-  reset();
-  const made = await create(named, session());
+  resetWithName();
   // The database refuses these values. The function checks again, in case a row holds one.
   for (const value of ["Maya Okafor", "maya@example.com", "M", "Maya2", "<b>Maya</b>", "", 7, true, { name: "Maya" }, ["Maya"]]) {
-    tables.grills[0].preview_first_name = value;
+    const made = await create(named, session());
+    tables.grills.at(-1)!.preview_first_name = value;
     const res = await preview(`?id=${made.json.request_id}`);
     assertEquals([res.status, res.text], [200, ANONYMOUS], JSON.stringify(value));
   }
 });
 
 Deno.test("the preview function answers GET only, and a database failure names no one", async () => {
-  reset();
+  resetWithName();
   const made = await create(named, session());
   const id = String(made.json.request_id);
   for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
@@ -239,7 +221,7 @@ Deno.test("the preview function reads one column and takes no secret from the re
 });
 
 Deno.test("the status function does not hold the preview name", async () => {
-  reset();
+  resetWithName();
   const made = await create(named, session());
   const id = made.json.request_id;
   const replies = [
@@ -254,8 +236,8 @@ Deno.test("the status function does not hold the preview name", async () => {
 });
 
 Deno.test("the MCP tool passes the permission and the brand on, and says what the preview shows", async () => {
-  reset();
-  const args = { asker: "Maya Okafor", question: QUESTION, options: ["Monday", "Tuesday"] };
+  resetWithName();
+  const args = { question: QUESTION, options: ["Monday", "Tuesday"] };
   const key = { authorization: "Bearer " + await addKey(ASKER) };
   const shown = await tool("ask_for_clarification", { ...args, brand_variant: "please-clarify", public_first_name: true }, key);
   assertEquals(shown.isError, false, "isError");
@@ -272,6 +254,16 @@ Deno.test("the MCP tool passes the permission and the brand on, and says what th
   assertEquals(tables.grills[2].brand_variant, "grill-them", "plain brand");
   assert(!("preview_first_name" in tables.grills[2]), "plain row has no preview_first_name");
   // A permission that is not true or false is an error of the tool.
-  const wrong = await tool("ask_for_clarification", { ...args, brand_variant: "please-clarify", public_first_name: "yes" }, key);
+  const wrong = await tool("ask_for_clarification", { ...args, brand_variant: "please-clarify", public_first_name: null }, key);
   assertEquals([wrong.isError, wrong.data.error], [true, "invalid_public_first_name"], "wrong permission");
+});
+
+Deno.test("older unconfirmed snapshots are anonymous and excess reader misses are bounded", async () => {
+  resetWithName();
+  const id = crypto.randomUUID();
+  tables.grills.push({ id, brand_variant: "please-clarify", preview_first_name: "Client" });
+  assertEquals((await preview(`?id=${id}`)).text, ANONYMOUS, "older draft snapshot");
+  const replies = await Promise.all(Array.from({ length: 65 }, () => preview(`?id=${crypto.randomUUID()}`)));
+  assert(replies.some(reply => reply.status === 429), "miss budget");
+  assertEquals((await preview(`?id=${id}`)).status, 200, "cached result under load");
 });

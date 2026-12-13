@@ -173,36 +173,25 @@ The `grill` function builds the answer link with the rule in `functions/_shared/
 
 The `status` function returns `brand_variant` to an authorized caller in every state: waiting, answered and expired. The answer page uses it to show the page of the right product on either domain. A refused reply (401 or 404) holds no field of the clarification. A call with no credential gets `error` and one fixed `detail` line. Every other refused call gets only `error`.
 
-The web app and the functions can deploy in either order. A web app that is newer than the functions shows the neutral screen for a link that is already answered or expired, because those replies do not name a brand yet. Answer links that exist keep their address and keep working.
+For the earlier brand-only change the components could deploy in either order. For named previews follow the migration, functions, web order below. A web app that is newer than the functions shows the neutral screen for a link that is already answered or expired, because those replies do not name a brand yet. Answer links that exist keep their address and keep working.
 
 ## The first name on a link preview
 
 The preview of a Please Clarify answer link can show the first name of the asker: "Maya has a question for you." The asker allows it for one clarification with `public_first_name: true` in the create call. Without that permission the preview is "A question for you."
 
-Where the name is:
+The signed-in owner confirms the exact name at `/settings/preview-name`. The web route verifies the session and reads or writes only that owner's record in `confirmed_preview_names` using the service role. Browser database roles have no access. API keys and MCP tools can opt in for a question but cannot set a name. Omitted consent defaults to false. Explicit null and other non-booleans return 400.
 
-- The column `grills.preview_first_name` holds the permission and the public value together. Null means no permission, and it is the default. A value is one first name that a preview can show.
-- A check on the column accepts null, or one first name on a Please Clarify clarification. The rule for a first name is in `functions/_shared/preview-name.ts`: one word of 2 to 20 letters, with a hyphen or an apostrophe inside. The migration holds the same rule.
-- The migration grants nothing. The anonymous role and a signed-in account cannot read the column. Only the service role reads it.
+On an opted-in Please Clarify create, the server copies the authenticated owner's confirmed name to the question. Updating or clearing the setting affects future questions only. Existing links and cached previews retain their original text.
 
-How the functions use it:
+Anyone with a request ID can call `GET /functions/v1/preview?id=<id>` directly, on any host, without a token. It exposes the confirmed snapshot across pending, answered and expired states. Anonymous and unknown IDs yield the same successful response body. Timing can vary. The table belongs to the Realtime publication. Verify the actual subscriber payload for asker, recipient and unrelated accounts in staging before rollout, including column grants and RLS. The private settings table is outside this publication.
 
-- `grill` stores the name only when the value of `public_first_name` is `true`, the caller is an account, the clarification is a Please Clarify one, and `asker` starts with a first name. In every other case it stores nothing, and the create still succeeds. The reply holds `preview_first_name` in both cases. A value that is not `true` or `false` gets status 400 before the function counts the call.
-- `mcp` passes `brand_variant` and `public_first_name` to `grill`, and its result holds `preview_first_name`.
-- `preview` answers `GET /preview?id=<request_id>` with `{ "first_name": "<name>" }` or `{ "first_name": null }`. It takes no credential and reads that one column. An id with no clarification, an id with no permission, a Grill Them clarification and text that is not an id all get the same reply: status 200 with `first_name` null. A read uses up no token and changes nothing. The name stays in every state: waiting, answered and expired.
-- `status` does not return the column.
+The page, Open Graph image and Twitter image may each call the function. The web process shares up to 128 ID lookups per 10 seconds. The Edge Function coalesces requests by ID within each isolate and admits up to 64 new database lookups per 10-second window per isolate. Separate isolates have separate budgets. An overloaded or unavailable reader gives the web app an anonymous fallback. The web fetch uses a 2.5-second timeout. DNS, scheduling, image rendering and page delivery affect total time.
 
-The web app calls `preview` from its server for the page and the image of an answer link on a `pleaseclarify.*` host. It sends the id from the address and never the token. It waits 2.5 seconds at most. A late reply, a failed reply and a value that is not one first name all give the anonymous preview. `GRILL_THEM_FUNCTIONS_URL` sets the address, as it does for the `/api` rewrites. The change needs no new secret.
+1. Apply the snapshot migration, the separate constraint validation migration, then the private settings migration. The first transaction adds the check as NOT VALID. The exclusive lock is released before the second transaction scans existing rows. The confirmation flag defaults to false on older snapshots.
+2. Deploy the grill, mcp and preview functions. The public reader is directly accessible at this point.
+3. Deploy the web app, including the signed-in settings page.
 
-Deploy order for a deployed project:
-
-1. Apply the migration `20261213192822_grills_preview_first_name.sql`. It adds one nullable column and one check, and it waits 5 seconds at most for its lock. If it stops with a lock timeout, it changed nothing. Run it again.
-2. Deploy the `grill`, `mcp` and `preview` functions. `preview` is a new function. `config.toml` sets `verify_jwt = false` for it, because a link preview has no credential.
-3. Deploy the web app.
-
-Each step is safe without the next one, and the previews stay anonymous until all three are in place. Do not deploy the functions before the migration: `grill` then answers status 500 to a create that asks for a name and would store one. Every other create works. A web app that is newer than the functions gets status 404 from `preview` and shows the anonymous preview.
-
-Rollback: deploy the earlier web app, and every preview is anonymous again. Then deploy the earlier `grill` and `mcp` functions, and delete the `preview` function if you want. The column stays. The earlier functions do not read or write it. If the Supabase GitHub integration deploys functions from `main`, stop that before the rollback.
+For rollback, disable or remove the public preview function first and verify a direct request with a previously named ID returns no name. Restore the earlier web app and writer functions. Keep the additive schema. Chat clients may retain previously cached images and text.
 
 ## Tests
 

@@ -19,24 +19,47 @@ const json = (body: unknown, status = 200) =>
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 
-Deno.serve(async (req) => {
-  if (req.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  if (!UUID.test(id)) return json({ first_name: null });
+// Share a database lookup across the page, Open Graph and Twitter reads on this isolate.
+// A fixed window bounds random-ID misses; entries expire together and never exceed the budget.
+const lookups = new Map<string, Promise<string | null>>();
+let windowStart = 0;
+let misses = 0;
+
+async function lookup(id: string): Promise<string | null> {
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  let rows: unknown;
+
+  const result = await fetch(
+    `${sbUrl}/rest/v1/grills?id=eq.${id}&brand_variant=eq.please-clarify&preview_name_confirmed=eq.true&select=preview_first_name`,
+    { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(3000) },
+  );
+  // A failed read says nothing about the id. The web app then shows the anonymous preview.
+  if (!result.ok) throw Error("db_error");
+  const rows = await result.json();
+  const name = Array.isArray(rows) ? (rows[0] as { preview_first_name?: unknown } | undefined)?.preview_first_name : null;
+  return isPreviewFirstName(name) ? name : null;
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+  const id = (new URL(req.url).searchParams.get("id") ?? "").toLowerCase();
+  if (!UUID.test(id)) return json({ first_name: null });
+  if (Date.now() - windowStart >= 10_000) {
+    lookups.clear();
+    windowStart = Date.now();
+    misses = 0;
+  }
+  let pending = lookups.get(id);
+  if (!pending) {
+    if (misses >= 64) return json({ error: "busy" }, 429);
+    misses++;
+    pending = lookup(id);
+    lookups.set(id, pending);
+  }
   try {
-    const result = await fetch(
-      `${sbUrl}/rest/v1/grills?id=eq.${id}&brand_variant=eq.please-clarify&select=preview_first_name`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(3000) },
-    );
-    // A failed read says nothing about the id. The web app then shows the anonymous preview.
-    if (!result.ok) return json({ error: "db_error" }, 503);
-    rows = await result.json();
+    return json({ first_name: await pending });
   } catch {
+    if (lookups.get(id) === pending) lookups.delete(id);
     return json({ error: "db_error" }, 503);
   }
-  const name = Array.isArray(rows) ? (rows[0] as { preview_first_name?: unknown } | undefined)?.preview_first_name : null;
-  return json({ first_name: isPreviewFirstName(name) ? name : null });
 });

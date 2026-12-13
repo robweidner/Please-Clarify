@@ -109,7 +109,6 @@ To ask for the name, add these fields:
 
 ```json
 {
-  "asker": "Maya's agent",
   "brand_variant": "please-clarify",
   "public_first_name": true
 }
@@ -117,7 +116,7 @@ To ask for the name, add these fields:
 
 - The name shows only on a Please Clarify clarification, so `brand_variant` must be `please-clarify`.
 - The service needs an account. Give the MCP server the API key of the user: add `--header "x-grill-key: <key>"` to the setup command. Without a key the preview stays anonymous.
-- `asker` must start with the first name. "Maya's agent" and "Maya Okafor" both give "Maya". A last name, an email address and a number never show.
+- Only the account owner can confirm or clear the exact first name at `/settings/preview-name`. Never infer one from a client, surname, possessive, email or agent label. Ask for permission for this question. Omit the flag otherwise. Clearing affects future questions only. Existing links and cached previews keep their names.
 - Read `preview_first_name` in the result. It is the name that the preview shows. `null` means that the preview stays anonymous. The service made the clarification in both cases, so do not send it again.
 
 ## 4. Deliver the link

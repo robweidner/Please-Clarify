@@ -50,6 +50,7 @@ export function reset() {
       "api_keys",
       "grilling_buddies",
       "profiles",
+      "confirmed_preview_names",
       "user_notification_prefs",
       "create_reservations",
     ]

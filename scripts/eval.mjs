@@ -26,8 +26,8 @@
  * this script only against a service that has the rule. EVAL_WEBHOOK_LABEL
  * sets the label. Use one that matches a WEBHOOK_<SLUG> function secret.
  *
- * One run creates 6 clarifications with no credential from one address. The
- * service allows such a caller 30 in one hour by default, so a sixth run in one
+ * One run creates 7 clarifications with no credential from one address. The
+ * service allows such a caller 30 in one hour by default, so a fifth run in one
  * hour gets 429. EVAL_CREATE_LIMIT=1 adds a last check that creates until the
  * service refuses. After that check the address must wait up to one hour.
  * Use it on a test service only.
@@ -35,9 +35,9 @@
  * The checks of the first name on a link preview need the grill, mcp and preview
  * functions and the web app of the change that added the name. One of them sends
  * a create call that the service must refuse. A service without that change
- * accepts the call, so that run creates 7 clarifications with no credential.
+ * accepts the call, so that run creates 8 clarifications with no credential.
  * EVAL_SESSION_TOKEN adds one clarification that the test account owns. Its link
- * preview shows the first name "Eval".
+ * preview requires its owner to have confirmed "Eval" at /settings/preview-name.
  *
  * The create limits use one table and one database function. Each is requested
  * with the publishable key, and the database must refuse both. A refusal counts
@@ -106,6 +106,12 @@ function record(name, endpoint, res, pass, detail) {
   return pass;
 }
 
+const isPng = (bytes) => bytes?.length >= 33
+  && bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
+  && bytes.toString("ascii", 12, 16) === "IHDR"
+  && bytes.readUInt32BE(16) === 1200 && bytes.readUInt32BE(20) === 630
+  && bytes.toString("ascii", bytes.length - 8, bytes.length - 4) === "IEND";
+
 async function hit(method, url, { headers, body, redirect } = {}) {
   const started = performance.now();
   try {
@@ -116,7 +122,9 @@ async function hit(method, url, { headers, body, redirect } = {}) {
       redirect: redirect ?? "follow",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    const text = await res.text();
+    const bytes = res.headers.get("content-type")?.split(";")[0] === "image/png"
+      ? Buffer.from(await res.arrayBuffer()) : null;
+    const text = bytes ? "" : await res.text();
     let json = null;
     try {
       json = JSON.parse(text);
@@ -134,6 +142,7 @@ async function hit(method, url, { headers, body, redirect } = {}) {
       text,
       json,
       headers: headerMap,
+      bytes,
       finalUrl: res.url,
     };
   } catch (err) {
@@ -161,13 +170,14 @@ async function hitClarify(path) {
   const started = performance.now();
   return new Promise((resolve) => {
     const req = request(`${BASE}${path}`, { headers: { host: "pleaseclarify.com" }, timeout: TIMEOUT_MS }, (res) => {
-      let text = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk) => (text += chunk));
+      const chunks = [];
+      res.on("data", chunk => chunks.push(chunk));
       res.on("end", () => {
         const headers = {};
         for (const [key, value] of Object.entries(res.headers)) headers[key] = Array.isArray(value) ? value.join(", ") : String(value);
-        resolve({ error: false, status: res.statusCode, ms: Math.round(performance.now() - started), text, json: null, headers, finalUrl: `${BASE}${path}` });
+        const buffer = Buffer.concat(chunks);
+        const bytes = headers["content-type"]?.split(";")[0] === "image/png" ? buffer : null;
+        resolve({ error: false, status: res.statusCode, ms: Math.round(performance.now() - started), bytes, text: bytes ? "" : buffer.toString("utf8"), json: null, headers, finalUrl: `${BASE}${path}` });
       });
     });
     req.on("timeout", () => req.destroy(new Error("timeout")));
@@ -201,7 +211,7 @@ function statusUrl(id, extra = {}) {
 
 // Some checks need the functions of the change that added them. A failure there says so.
 const DEPLOY_HINT = "if the web app is newer than the functions, deploy the grill and status functions";
-// The first name that the checks of the link preview use. The asker of those clarifications starts with it.
+// The dedicated test account owner must confirm this first name before the signed-in check.
 const EVAL_FIRST_NAME = "Eval";
 const PREVIEW_HINT = "the link preview name needs the grills.preview_first_name migration, the grill, mcp and preview functions, and the web app of that change";
 
@@ -1011,7 +1021,7 @@ async function main() {
     const res = await hit("POST", `${BASE}/api/grill`, {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        asker: `${EVAL_FIRST_NAME} [EVAL]`,
+        asker: "[EVAL] Agent",
         public_first_name: true,
         brand_variant: "please-clarify",
         question: "[EVAL] Which day works?",
@@ -1068,7 +1078,7 @@ async function main() {
     const res = await hit("POST", `${BASE}/api/grill`, {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        asker: `${EVAL_FIRST_NAME} [EVAL]`,
+        asker: "[EVAL] Agent",
         public_first_name: "yes",
         brand_variant: "please-clarify",
         question: "[EVAL] Which day works?",
@@ -1092,7 +1102,7 @@ async function main() {
     const res = await hit("POST", `${BASE}/api/grill`, {
       headers: { "content-type": "application/json", authorization: `Bearer ${SESSION_TOKEN}` },
       body: JSON.stringify({
-        asker: `${EVAL_FIRST_NAME} [EVAL]`,
+        asker: "[EVAL] Agent",
         public_first_name: true,
         brand_variant: "please-clarify",
         question: "[EVAL] Which day works?",
@@ -1361,7 +1371,7 @@ async function main() {
         pass ? `200; title=${title}; preview=${previewTitles[0]}; images=${images.join(" ")}` : `title=${JSON.stringify(title)}; preview=${JSON.stringify(previewTitles)}; images=${images.join(" ")} :: ${snippet(html)}`,
       );
       const image = await hitClarify(`${path}/opengraph-image`);
-      const png = !image.error && image.status === 200 && header(image, "content-type") === "image/png";
+      const png = !image.error && image.status === 200 && isPng(image.bytes);
       record(
         "Please Clarify domain serves the link preview image",
         `GET ${path}/opengraph-image (${label})`,
@@ -1382,7 +1392,7 @@ async function main() {
       } else {
         const bare = await titlesAt(`/a/${anonymousLink.id}`);
         const tokened = await titlesAt(`/a/${anonymousLink.id}?t=${encodeURIComponent(anonymousLink.t)}`);
-        const ok = previewShows(bare.titles, null).pass && previewShows(tokened.titles, null).pass
+        const ok = bare.page.status === 200 && tokened.page.status === 200 && previewShows(bare.titles, null).pass && previewShows(tokened.titles, null).pass
           && !(bare.page.text || "").includes(namedPreview(EVAL_FIRST_NAME)) && !(tokened.page.text || "").includes(namedPreview(EVAL_FIRST_NAME));
         record("link preview of a clarification with no permission stays anonymous", `GET /a/<id> (${label})`, bare.page, ok,
           ok ? `200; preview=${ANONYMOUS_PREVIEW} with and without the token` : `no token: ${JSON.stringify(bare.titles)}; token: ${JSON.stringify(tokened.titles)}`);
@@ -1399,16 +1409,16 @@ async function main() {
       } else {
         const bare = await titlesAt(`/a/${namedLink.id}`);
         const tokened = await titlesAt(`/a/${namedLink.id}?t=${encodeURIComponent(namedLink.t)}`);
-        const ok = previewShows(bare.titles, EVAL_FIRST_NAME).pass && previewShows(tokened.titles, EVAL_FIRST_NAME).pass
+        const ok = bare.page.status === 200 && tokened.page.status === 200 && previewShows(bare.titles, EVAL_FIRST_NAME).pass && previewShows(tokened.titles, EVAL_FIRST_NAME).pass
           && textOf(bare.page.text || "", "title") === "Answer link" && !(bare.page.text || "").includes("[EVAL]");
         record("link preview of a clarification with the permission shows the first name", `GET /a/<id> (${label})`, bare.page, ok,
           ok ? `200; preview=${namedPreview(EVAL_FIRST_NAME)} with and without the token; page title stays neutral`
             : `no token: ${JSON.stringify(bare.titles)}; token: ${JSON.stringify(tokened.titles)}; ${PREVIEW_HINT}`);
         const namedImage = await hitClarify(`/a/${namedLink.id}/opengraph-image`);
-        const namedPng = !namedImage.error && namedImage.status === 200 && header(namedImage, "content-type") === "image/png";
-        const differs = namedPng && png && namedImage.text !== image.text;
+        const namedPng = !namedImage.error && namedImage.status === 200 && isPng(namedImage.bytes);
+        const differs = namedPng && png && !namedImage.bytes.equals(image.bytes);
         record("link preview image with a first name is a PNG that is not the anonymous image", `GET /a/<id>/opengraph-image (${label})`, namedImage, differs,
-          differs ? "200 image/png; not the anonymous image" : `status=${namedImage.status}; type=${header(namedImage, "content-type") || "(none)"}; same as the anonymous image=${namedPng && png && namedImage.text === image.text}; ${PREVIEW_HINT}`);
+          differs ? "200 image/png; not the anonymous image" : `status=${namedImage.status}; type=${header(namedImage, "content-type") || "(none)"}; same as the anonymous image=${namedPng && png && namedImage.bytes.equals(image.bytes)}; ${PREVIEW_HINT}`);
         // The same link on the Grill Them address shows the Grill Them preview, with no name.
         const grill = await hit("GET", `${BASE}/a/${namedLink.id}`);
         const grillTitles = [...metaContents(grill.text || "", "og:title"), ...metaContents(grill.text || "", "twitter:title")];

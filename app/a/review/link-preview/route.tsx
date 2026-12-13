@@ -1,5 +1,5 @@
 import { answerPreviewImage } from "@/lib/cloud/answer-preview";
-import { previewFirstName } from "@/lib/clarify/preview";
+import { isPreviewFirstName } from "@/lib/clarify/preview";
 import { reviewOpen } from "../states";
 
 // The Please Clarify link preview image, for review on any host: /a/review/link-preview.
@@ -11,5 +11,5 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   if (!reviewOpen()) return new Response("Not found", { status: 404 });
   const name = new URL(request.url).searchParams.get("name");
-  return answerPreviewImage(name ? previewFirstName(name, true) : null);
+  return answerPreviewImage(isPreviewFirstName(name) ? name : null);
 }

@@ -7,9 +7,9 @@
 //
 // The first name is there only when the asker allowed it for that Clarification. The grill function then
 // stores it in grills.preview_first_name, and lib/cloud/preview-name.ts reads it for the page and the image.
-import { isPreviewFirstName, previewFirstName } from "./preview-name";
+import { isPreviewFirstName } from "./preview-name";
 
-export { isPreviewFirstName, previewFirstName };
+export { isPreviewFirstName };
 
 export const PREVIEW_SIZE = { width: 1200, height: 630 };
 export const PREVIEW_BRAND = "Please Clarify";

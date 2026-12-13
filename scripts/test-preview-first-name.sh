@@ -162,6 +162,14 @@ check "the three rows that were there hold no name" \
   "$(sql -c "select count(*) filter (where preview_first_name is null), count(*) from public.grills" | tr '|' ' ')" "3 3"
 check "a new row holds no name by default" \
   "$(sql -c "insert into public.grills (asker, question, token_hash, brand_variant) values ('Maya', 'q', 'hash-4', 'please-clarify') returning preview_first_name is null")" t
+check "the first transaction defers validation" \
+  "$(sql -c "select convalidated from pg_constraint where conname = 'grills_preview_first_name_check'")" f
+sql -f "$migrations/20261213210100_validate_preview_name.sql"
+sql -c "create schema auth; create table auth.users(id uuid primary key)"
+sql -f "$migrations/20261213210200_confirmed_preview_names.sql"
+for role in anon authenticated; do
+  check "$role cannot read account settings" "$(sql -c "select has_table_privilege('$role','public.confirmed_preview_names','select')")" f
+done
 check "the check is validated" \
   "$(sql -c "select convalidated from pg_constraint where conname = 'grills_preview_first_name_check'")" t
 
