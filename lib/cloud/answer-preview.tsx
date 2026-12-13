@@ -5,8 +5,8 @@ import { PREVIEW_SIZE } from "@/lib/clarify/preview";
 import { PreviewCard } from "@/lib/clarify/preview-card";
 
 // The image of a Please Clarify link preview. /a/<id>/opengraph-image and /a/<id>/twitter-image serve it on
-// a pleaseclarify.* host. It reads no record: the picture is the same for every link until the code holds
-// a permission to show a first name (lib/clarify/preview.ts).
+// a pleaseclarify.* host. It draws a first name or nothing (lib/clarify/preview-card.tsx). The routes get
+// that name from lib/cloud/preview-name.ts, which gives one only when the asker allowed it.
 
 // The image renderer takes only static font files, so assets/fonts holds them with their licenses.
 // The fonts load on first use, so a Grill Them image request never reads them.

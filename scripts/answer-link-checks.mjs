@@ -81,6 +81,33 @@ export function clarifyLinks(base, body) {
   };
 }
 
+// The two sentences of a Please Clarify link preview. The rule is the one in lib/clarify/preview.ts, and
+// tests/hosted-check.test.ts runs the two together.
+export const ANONYMOUS_PREVIEW = "A question for you.";
+export const namedPreview = (firstName) => `${firstName} has a question for you.`;
+
+// The reply to a create call that asked to show the first name of the asker on the link preview.
+// `want` is the first name that the reply must hold, or null when the preview must stay anonymous.
+// The reply passes only when it is a 201 and holds the field with exactly that value.
+export function previewName(res, want) {
+  const body = isRecord(res?.json) ? res.json : {};
+  const present = has(body, "preview_first_name");
+  const pass = Boolean(res) && !res.error && res.status === 201 && present && body.preview_first_name === want;
+  const detail = pass
+    ? `201; preview_first_name=${JSON.stringify(want)}`
+    : `status ${res?.status ?? 0}; preview_first_name ${present ? `is ${JSON.stringify(body.preview_first_name)}` : "is absent"}; expected ${JSON.stringify(want)}`;
+  return { pass, present, detail };
+}
+
+// The preview titles of an answer page on the Please Clarify domain. `titles` holds the contents of
+// og:title and twitter:title. `firstName` is the name that they must show, or null for the anonymous form.
+// The page passes only when it has both titles and each one is exactly the expected sentence.
+export function previewShows(titles, firstName) {
+  const want = firstName ? namedPreview(firstName) : ANONYMOUS_PREVIEW;
+  const list = Array.isArray(titles) ? titles : [];
+  return { pass: list.length === 2 && list.every((title) => title === want), want };
+}
+
 // The fields that hold what the recipient wrote, or the name they gave. `answer` is the text, and
 // `answers` is the structured form of the same answer. The holder of the answer token gets none of them.
 export const ANSWER_FIELDS = ["answer", "answers", "answered_by"];

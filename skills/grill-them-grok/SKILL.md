@@ -166,6 +166,27 @@ The response has `answer_page_url`, `status_url` and `read_token`. It also has `
 
 `answer_page_url` is the answer link. Use it as it is. The service chooses its domain: on the hosted service, the link of a Please Clarify clarification is on `pleaseclarify.com`, and every other link is on `grillthem.app`. `answer_url` and `status_url` do not move.
 
+#### The first name on the link preview
+
+A chat app shows a preview of the link before anyone opens it. By default the preview names no person. For a Please Clarify clarification it says "A question for you."
+
+The preview can show the first name of the asker instead: "Maya has a question for you." Set this only when your human said yes to it. The preview is public. Each app that shows the link reads it, and so does each person who gets the link. You cannot remove the name later.
+
+To ask for the name, add these fields:
+
+```json
+{
+  "asker": "Maya's Grok Bot",
+  "brand_variant": "please-clarify",
+  "public_first_name": true
+}
+```
+
+- The name shows only on a Please Clarify clarification, so `brand_variant` must be `please-clarify`.
+- The service needs an account. Send the API key of your human in the header `x-grill-key`. Without a key the preview stays anonymous.
+- `asker` must start with the first name. "Maya's agent" and "Maya Okafor" both give "Maya". A last name, an email address and a number never show.
+- Read `preview_first_name` in the response. It is the name that the preview shows. `null` means that the preview stays anonymous. The service made the clarification in both cases, so do not send it again.
+
 If your bot can use MCP servers, add `https://grillthem.app/api/mcp`. Then call `ask_for_clarification` in place of step 2 and `get_clarification` in place of step 4.
 
 ### 3. Deliver the link
@@ -173,7 +194,7 @@ If your bot can use MCP servers, add `https://grillthem.app/api/mcp`. Then call 
 - If `webhook_source` is `buddy` or `secret`, and `webhook_status` is a 2xx number, the recipient's bot has the cards.
 - If not, give `answer_page_url` to your human. Ask them to send it to the recipient. The page shows the same cards.
 
-Send the link only to your human or the recipient. Keep `read_token` and `status_url` to yourself. They read the answer.
+Send the link only to your human or the recipient. The preview that a chat app shows for the link never shows the question or the answer. It shows the first name of the asker only when you set `public_first_name` in step 2. Keep `read_token` and `status_url` to yourself. They read the answer.
 
 ### 4. Wait for the answer
 

@@ -14,8 +14,10 @@ import { clarifyMetadataFor } from "@/app/clarify/metadata";
 import ClarifyLanding from "@/components/ClarifyLanding";
 import { SAMPLES, clientWorkSampleId, sampleById } from "@/lib/clarify/samples";
 import { resolveBrand } from "@/lib/cloud/brand";
+import { previewTitle } from "@/lib/clarify/preview";
 import {
-  ANSWER_FIELDS, NO_CREDENTIAL_DETAIL, QUESTION_FIELDS, ROW_FIELDS, answerFieldsIn, clarifyLinks, clarifyStatus, refusedStatus,
+  ANONYMOUS_PREVIEW, ANSWER_FIELDS, NO_CREDENTIAL_DETAIL, QUESTION_FIELDS, ROW_FIELDS, answerFieldsIn, clarifyLinks, clarifyStatus,
+  namedPreview, previewName, previewShows, refusedStatus,
 } from "../scripts/answer-link-checks.mjs";
 // The link rule of the grill function itself. The file has no import and reads no environment.
 import { GRILL_SITE, answerPageUrl, siteBase } from "../supabase/functions/_shared/links";
@@ -224,6 +226,58 @@ describe("hosted check of a refused status reply", () => {
     const never = ["id", "asker_user_id", "read_token_hash", "token_hash", "recipient_user_id"];
     for (const column of select.filter((c) => !never.includes(c))) assert.ok(ROW_FIELDS.includes(column), column);
     for (const added of ["request_id", "untrusted_note"]) assert.ok(ROW_FIELDS.includes(added), added);
+  });
+});
+
+describe("hosted check of the first name on a link preview", () => {
+  const created = (extra: Record<string, unknown>) => reply(201, { request_id: "id-1", ...extra });
+
+  it("knows the two sentences of the preview as the web app writes them", () => {
+    assert.equal(ANONYMOUS_PREVIEW, previewTitle());
+    assert.equal(ANONYMOUS_PREVIEW, previewTitle(null));
+    for (const name of ["Eval", "Maya", "Zoë"]) assert.equal(namedPreview(name), previewTitle(name), name);
+  });
+
+  it("reads the field of the create reply as the grill function writes it", () => {
+    const source = readFileSync(new URL("../supabase/functions/grill/index.ts", import.meta.url), "utf8");
+    assert.match(source, /\bpreview_first_name,\n/);
+    assert.equal(source.split('return json({ error: "invalid_public_first_name"').length, 2);
+  });
+
+  it("passes for a create reply that holds exactly the expected name, or null for the anonymous preview", () => {
+    assert.deepEqual(previewName(created({ preview_first_name: null }), null), { pass: true, present: true, detail: "201; preview_first_name=null" });
+    assert.deepEqual(previewName(created({ preview_first_name: "Eval" }), "Eval"), { pass: true, present: true, detail: '201; preview_first_name="Eval"' });
+  });
+
+  it("fails when the service stored a name for a caller that must get none, or another name, or no field", () => {
+    assert.equal(previewName(created({ preview_first_name: "Eval" }), null).pass, false);
+    assert.equal(previewName(created({ preview_first_name: null }), "Eval").pass, false);
+    assert.equal(previewName(created({ preview_first_name: "Eval [EVAL]" }), "Eval").pass, false);
+    assert.equal(previewName(created({ preview_first_name: "eval" }), "Eval").pass, false);
+    // A service without the change sends no such field. That is not the same as a null.
+    assert.deepEqual(previewName(created({}), null), { pass: false, present: false, detail: "status 201; preview_first_name is absent; expected null" });
+    for (const value of [undefined, "", 0, false, [], {}]) assert.equal(previewName(created({ preview_first_name: value }), null).pass, false, JSON.stringify(value));
+    for (const status of [200, 400, 429, 500]) assert.equal(previewName({ ...created({ preview_first_name: null }), status }, null).pass, false, String(status));
+    assert.equal(previewName({ ...created({ preview_first_name: null }), error: true }, null).pass, false);
+    for (const res of [null, undefined, reply(201, null), reply(201, [])]) assert.equal(previewName(res, null).pass, false);
+  });
+
+  it("passes for a page whose two preview titles are exactly the expected sentence", () => {
+    assert.deepEqual(previewShows(["A question for you.", "A question for you."], null), { pass: true, want: "A question for you." });
+    assert.deepEqual(previewShows(["Eval has a question for you.", "Eval has a question for you."], "Eval"), { pass: true, want: "Eval has a question for you." });
+  });
+
+  it("fails for a page that shows a name without the permission, another name, or one title only", () => {
+    assert.equal(previewShows(["Eval has a question for you.", "Eval has a question for you."], null).pass, false);
+    assert.equal(previewShows(["A question for you.", "A question for you."], "Eval").pass, false);
+    assert.equal(previewShows(["Eval has a question for you.", "A question for you."], "Eval").pass, false);
+    assert.equal(previewShows(["Maya has a question for you.", "Maya has a question for you."], "Eval").pass, false);
+    assert.equal(previewShows(["Eval [EVAL] has a question for you.", "Eval [EVAL] has a question for you."], "Eval").pass, false);
+    assert.equal(previewShows(["A question for you."], null).pass, false);
+    assert.equal(previewShows([], null).pass, false);
+    assert.equal(previewShows(undefined, null).pass, false);
+    // The Grill Them preview is not a Please Clarify preview.
+    assert.equal(previewShows(["A quick question for you", "A quick question for you"], null).pass, false);
   });
 });
 

@@ -1,15 +1,13 @@
 // Words and rules for the Please Clarify answer page. No React here, so the tests can import it directly.
 // Which look an answer link shows is in lib/answer-link.ts (knownBrand).
 import { displayName } from "@/lib/supabase";
+import { personName } from "./preview-name";
 
 // The record holds one free-text `asker` field and no role. An agent may ask for a person, as in "Rob's AI";
 // the client sees the person ("Rob"). A bare agent label ("MCP agent", "AI") is no name at all.
+// personName holds that rule, because the link preview uses it too.
 export function senderName(raw: string | null | undefined): string {
-  const name = displayName(raw, "").replace(/\s+/g, " ").trim();
-  const owner = name.match(/^(.+?)['’]s\s+(?:AI|agent|assistant|bot)$/i);
-  if (owner) return owner[1].trim();
-  if (/^(?:an?\s+)?(?:AI|MCP agent|agent|assistant|bot|someone)$/i.test(name)) return "";
-  return name;
+  return personName(displayName(raw, ""));
 }
 
 // "your architect" and "architect" both read as "your architect".

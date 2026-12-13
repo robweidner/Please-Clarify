@@ -19,6 +19,7 @@ import {
 } from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
 import { answerPageUrl, siteBase } from "../_shared/links.ts";
+import { previewFirstName } from "../_shared/preview-name.ts";
 // POST /api/grill : create a clarifying question, return a single-use answer token.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -129,6 +130,10 @@ Deno.serve(async (req) => {
   const brand_variant = body.brand_variant ?? "grill-them";
   if (!["grill-them", "please-clarify"].includes(String(brand_variant))) {
     return json({ error: "invalid_brand_variant" }, 400);
+  }
+  // The permission to show a first name in the public link preview. Only the value true is a permission.
+  if (body.public_first_name != null && typeof body.public_first_name !== "boolean") {
+    return json({ error: "invalid_public_first_name", detail: "public_first_name must be true or false." }, 400);
   }
   for (const name of ["buddy_id", "parent_grill_id"]) {
     if (body[name] != null && !UUID.test(String(body[name]))) {
@@ -252,6 +257,15 @@ Deno.serve(async (req) => {
       body.options.every((o) => typeof o === "string")
     ? body.options
     : questions[0].options.map((o) => o.label);
+  // The first name that the public link preview of this clarification may show. It is off by default.
+  // The function stores a name only when all of this is true: the asker allowed it for this clarification
+  // (public_first_name is true), the caller is an account, the clarification is a Please Clarify one, and
+  // the asker text gives one usable first name. In every other case the preview stays anonymous.
+  // An account is required because the preview is public text on the address of the service, and an
+  // account is a caller that the operator can hold to its use.
+  const preview_first_name = asker_user_id && brand_variant === "please-clarify"
+    ? previewFirstName(asker, body.public_first_name === true)
+    : null;
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const token_hash = await sha256hex(token);
   const read_token = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -281,6 +295,9 @@ Deno.serve(async (req) => {
       parent_grill_id: body.parent_grill_id ?? null,
       buddy_id: buddy?.id ?? null,
       recipient_user_id,
+      // Only a create with a name sends the column. A create with none works as before, also on a
+      // database that does not have the column yet.
+      ...(preview_first_name ? { preview_first_name } : {}),
       ...(demo ? { expires_at: new Date(Date.now() + 7200000).toISOString() } : {}),
     }),
   });
@@ -302,6 +319,8 @@ Deno.serve(async (req) => {
     status_url,
     expires_at: row.expires_at,
     webhook_source,
+    // What the public link preview shows of the asker: one first name, or null for the anonymous preview.
+    preview_first_name,
   };
 
   if (email || recipient_user_id) {

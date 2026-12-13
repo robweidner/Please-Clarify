@@ -32,12 +32,20 @@
  * service refuses. After that check the address must wait up to one hour.
  * Use it on a test service only.
  *
+ * The checks of the first name on a link preview need the grill, mcp and preview
+ * functions and the web app of the change that added the name. One of them sends
+ * a create call that the service must refuse. A service without that change
+ * accepts the call, so that run creates 7 clarifications with no credential.
+ * EVAL_SESSION_TOKEN adds one clarification that the test account owns. Its link
+ * preview shows the first name "Eval".
+ *
  * The create limits use one table and one database function. Each is requested
  * with the publishable key, and the database must refuse both. A refusal counts
  * only when the database made it. EVAL_SESSION_TOKEN adds the signed-in checks:
  * the access token of a signed-in test account reads one allowed column of the
  * clarifications as the control, and then the table and the function must be
- * refused. The script never prints the token.
+ * refused. The same token creates the clarification that shows a first name on
+ * its link preview. The script never prints the token.
  */
 
 // These files only read page text. They read the sample questions from lib/clarify/samples.json and
@@ -46,7 +54,9 @@ import {
   CLARIFY_TITLE, clarifySurface, crashy, decodeEntities, hasPricing, header, metaContents, snippet, textOf,
 } from "./clarify-surface.mjs";
 // This file only reads a reply that this script already has. It sends no request.
-import { CLARIFY_ORIGIN, clarifyLinks, clarifyStatus, refusedStatus } from "./answer-link-checks.mjs";
+import {
+  ANONYMOUS_PREVIEW, CLARIFY_ORIGIN, clarifyLinks, clarifyStatus, namedPreview, previewName, previewShows, refusedStatus,
+} from "./answer-link-checks.mjs";
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
   console.error("NOT RUN: 0 checks ran. This is not a pass.");
@@ -191,6 +201,9 @@ function statusUrl(id, extra = {}) {
 
 // Some checks need the functions of the change that added them. A failure there says so.
 const DEPLOY_HINT = "if the web app is newer than the functions, deploy the grill and status functions";
+// The first name that the checks of the link preview use. The asker of those clarifications starts with it.
+const EVAL_FIRST_NAME = "Eval";
+const PREVIEW_HINT = "the link preview name needs the grills.preview_first_name migration, the grill, mcp and preview functions, and the web app of that change";
 
 function tokenFromPage(url) {
   try {
@@ -990,11 +1003,16 @@ async function main() {
 
   // A Please Clarify clarification: its answer link is on the Please Clarify domain, the API addresses
   // stay where they are, and the link keeps its brand after the answer.
+  // The call also asks to show the first name of the asker on the link preview. The caller is no account,
+  // so the service must not store the name, and the preview of this link must stay anonymous.
+  let anonymousLink = null;
+  let namedLink = null;
   {
     const res = await hit("POST", `${BASE}/api/grill`, {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        asker: "[EVAL]",
+        asker: `${EVAL_FIRST_NAME} [EVAL]`,
+        public_first_name: true,
         brand_variant: "please-clarify",
         question: "[EVAL] Which day works?",
         options: ["Tuesday", "Thursday"],
@@ -1008,6 +1026,15 @@ async function main() {
     const links = clarifyLinks(BASE, body);
     const created = !res.error && res.status === 201 && typeof body.request_id === "string" && Boolean(token);
     const pass = created && links.pass;
+    if (created) anonymousLink = { id: body.request_id, t: token };
+    const unnamed = previewName(res, null);
+    record(
+      "a caller with no account gets no first name on the link preview",
+      "POST /api/grill public_first_name=true (no credential)",
+      res,
+      unnamed.pass,
+      unnamed.pass ? unnamed.detail : `${unnamed.detail}; ${PREVIEW_HINT} :: ${snippet(res.text)}`,
+    );
     record(
       "Please Clarify answer link is on the Please Clarify domain",
       "POST /api/grill brand_variant=please-clarify",
@@ -1032,6 +1059,65 @@ async function main() {
         const { pass: ok, leaked } = clarifyStatus(reply, state);
         record(name, target, reply, ok, ok ? `200 ${state}; brand_variant=please-clarify` : `status=${reply.json?.status}; brand_variant=${JSON.stringify(reply.json?.brand_variant)}; fields that must be absent: ${leaked.join(", ") || "(none)"}; ${DEPLOY_HINT} :: ${snippet(reply.text)}`);
       }
+    }
+  }
+
+  // The permission to show a first name is true or false. Any other value is refused before the service
+  // counts the call or stores a clarification.
+  {
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        asker: `${EVAL_FIRST_NAME} [EVAL]`,
+        public_first_name: "yes",
+        brand_variant: "please-clarify",
+        question: "[EVAL] Which day works?",
+        options: ["Tuesday", "Thursday"],
+        context: `[EVAL] link preview permission live eval ${MARKER}. Safe to ignore.`,
+      }),
+    });
+    const pass = !res.error && res.status === 400 && jsonError(res) === "invalid_public_first_name" && !res.json?.request_id;
+    record(
+      "a permission for the link preview name that is not true or false is refused",
+      "POST /api/grill public_first_name=\"yes\"",
+      res,
+      pass,
+      pass ? "400 invalid_public_first_name" : `status=${res.status}; error=${jsonError(res) || "(none)"}; ${PREVIEW_HINT} :: ${snippet(res.text)}`,
+    );
+  }
+
+  // With the token of the test account: the same call from an account stores the first name, the reply
+  // holds it, and the status reply for the answer token does not.
+  if (SESSION_TOKEN) {
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: { "content-type": "application/json", authorization: `Bearer ${SESSION_TOKEN}` },
+      body: JSON.stringify({
+        asker: `${EVAL_FIRST_NAME} [EVAL]`,
+        public_first_name: true,
+        brand_variant: "please-clarify",
+        question: "[EVAL] Which day works?",
+        options: ["Tuesday", "Thursday"],
+        context: `[EVAL] named link preview live eval ${MARKER}. Safe to ignore.`,
+      }),
+    });
+    const body = res.json && typeof res.json === "object" ? res.json : {};
+    const token = tokenFromPage(typeof body.answer_page_url === "string" ? body.answer_page_url : "");
+    const named = previewName(res, EVAL_FIRST_NAME);
+    if (named.pass && typeof body.request_id === "string" && token) namedLink = { id: body.request_id, t: token };
+    record(
+      "an account that allows it gets its first name on the link preview",
+      "POST /api/grill public_first_name=true (account)",
+      res,
+      named.pass,
+      named.pass ? named.detail : `${named.detail}; ${PREVIEW_HINT} :: ${snippet(res.text)}`,
+    );
+    if (!namedLink) {
+      record("status reply for the answer token does not hold the link preview name", "GET /api/status?id=&t=", { status: 0, ms: 0, error: true, text: "" }, false, "skipped: create failed");
+    } else {
+      const reply = await hit("GET", statusUrl(namedLink.id, { t: namedLink.t }));
+      const pass = !reply.error && reply.status === 200 && reply.json?.status === "pending" && !Object.hasOwn(reply.json, "preview_first_name");
+      record("status reply for the answer token does not hold the link preview name", "GET /api/status?id=&t=", reply, pass,
+        pass ? "200 pending; no preview_first_name" : `status=${reply.json?.status}; preview_first_name present=${Object.hasOwn(reply.json ?? {}, "preview_first_name")} :: ${snippet(reply.text)}`);
     }
   }
 
@@ -1256,7 +1342,7 @@ async function main() {
       );
     }
     {
-      // The page reads no record, so a made-up link with no token is enough: neutral title, Please Clarify preview.
+      // A made-up link with no token: the page has the neutral title and the anonymous Please Clarify preview.
       const path = "/a/eval-fixture";
       const res = await hitClarify(path);
       const html = res.text || "";
@@ -1265,7 +1351,7 @@ async function main() {
       const images = [...metaContents(html, "og:image"), ...metaContents(html, "twitter:image")];
       const own = images.length === 2 && images[0].startsWith(`${CLARIFY_ORIGIN}${path}/opengraph-image`) && images[1].startsWith(`${CLARIFY_ORIGIN}${path}/twitter-image`);
       const pass =
-        !res.error && res.status === 200 && title === "Answer link" && previewTitles.length === 2 && previewTitles.every((t) => t === "A question for you.") &&
+        !res.error && res.status === 200 && title === "Answer link" && previewTitles.length === 2 && previewTitles.every((t) => t === ANONYMOUS_PREVIEW) &&
         own && html.includes("This link is unavailable.") && !html.includes("Grill Them") && !crashy(html);
       record(
         "Please Clarify domain gives an answer link a neutral page and the Please Clarify preview",
@@ -1283,6 +1369,59 @@ async function main() {
         png,
         png ? "200 image/png" : `status=${image.status}; type=${header(image, "content-type") || "(none)"}`,
       );
+
+      // The first name on a link preview. Each page is asked for with no token and with the answer token:
+      // the preview must be the same, and asking for it must not use the token.
+      const titlesAt = async (pagePath) => {
+        const page = await hitClarify(pagePath);
+        return { page, titles: [...metaContents(page.text || "", "og:title"), ...metaContents(page.text || "", "twitter:title")] };
+      };
+      const skipped = { status: 0, ms: 0, error: true, text: "" };
+      if (!anonymousLink) {
+        record("link preview of a clarification with no permission stays anonymous", `GET /a/<id> (${label})`, skipped, false, "skipped: create failed");
+      } else {
+        const bare = await titlesAt(`/a/${anonymousLink.id}`);
+        const tokened = await titlesAt(`/a/${anonymousLink.id}?t=${encodeURIComponent(anonymousLink.t)}`);
+        const ok = previewShows(bare.titles, null).pass && previewShows(tokened.titles, null).pass
+          && !(bare.page.text || "").includes(namedPreview(EVAL_FIRST_NAME)) && !(tokened.page.text || "").includes(namedPreview(EVAL_FIRST_NAME));
+        record("link preview of a clarification with no permission stays anonymous", `GET /a/<id> (${label})`, bare.page, ok,
+          ok ? `200; preview=${ANONYMOUS_PREVIEW} with and without the token` : `no token: ${JSON.stringify(bare.titles)}; token: ${JSON.stringify(tokened.titles)}`);
+      }
+      if (!SESSION_TOKEN) {
+        // The summary says that these checks did not run.
+      } else if (!namedLink) {
+        for (const name of [
+          "link preview of a clarification with the permission shows the first name",
+          "link preview image with a first name is a PNG that is not the anonymous image",
+          "Grill Them address keeps its own preview for a link that has a first name",
+          "answer token still opens the question after the link preview was read",
+        ]) record(name, `GET /a/<id> (${label})`, skipped, false, "skipped: create failed");
+      } else {
+        const bare = await titlesAt(`/a/${namedLink.id}`);
+        const tokened = await titlesAt(`/a/${namedLink.id}?t=${encodeURIComponent(namedLink.t)}`);
+        const ok = previewShows(bare.titles, EVAL_FIRST_NAME).pass && previewShows(tokened.titles, EVAL_FIRST_NAME).pass
+          && textOf(bare.page.text || "", "title") === "Answer link" && !(bare.page.text || "").includes("[EVAL]");
+        record("link preview of a clarification with the permission shows the first name", `GET /a/<id> (${label})`, bare.page, ok,
+          ok ? `200; preview=${namedPreview(EVAL_FIRST_NAME)} with and without the token; page title stays neutral`
+            : `no token: ${JSON.stringify(bare.titles)}; token: ${JSON.stringify(tokened.titles)}; ${PREVIEW_HINT}`);
+        const namedImage = await hitClarify(`/a/${namedLink.id}/opengraph-image`);
+        const namedPng = !namedImage.error && namedImage.status === 200 && header(namedImage, "content-type") === "image/png";
+        const differs = namedPng && png && namedImage.text !== image.text;
+        record("link preview image with a first name is a PNG that is not the anonymous image", `GET /a/<id>/opengraph-image (${label})`, namedImage, differs,
+          differs ? "200 image/png; not the anonymous image" : `status=${namedImage.status}; type=${header(namedImage, "content-type") || "(none)"}; same as the anonymous image=${namedPng && png && namedImage.text === image.text}; ${PREVIEW_HINT}`);
+        // The same link on the Grill Them address shows the Grill Them preview, with no name.
+        const grill = await hit("GET", `${BASE}/a/${namedLink.id}`);
+        const grillTitles = [...metaContents(grill.text || "", "og:title"), ...metaContents(grill.text || "", "twitter:title")];
+        const grillOk = !grill.error && grill.status === 200 && grillTitles.length === 2 && grillTitles.every((t) => t === "A quick question for you")
+          && !(grill.text || "").includes(namedPreview(EVAL_FIRST_NAME));
+        record("Grill Them address keeps its own preview for a link that has a first name", "GET /a/<id>", grill, grillOk,
+          grillOk ? "200; preview=A quick question for you" : `preview=${JSON.stringify(grillTitles)} :: ${snippet(grill.text)}`);
+        // The reads above sent the answer token to the page only. The token must still open the question.
+        const still = await hit("GET", statusUrl(namedLink.id, { t: namedLink.t }));
+        const stillOk = !still.error && still.status === 200 && still.json?.status === "pending";
+        record("answer token still opens the question after the link preview was read", "GET /api/status?id=&t=", still, stillOk,
+          stillOk ? "200 pending" : `status=${still.json?.status} :: ${snippet(still.text)}`);
+      }
     }
     {
       const res = await hitClarify("/app");
@@ -1425,6 +1564,7 @@ async function main() {
   }
   if (!SESSION_TOKEN) {
     console.log("Not run: the signed-in checks on the create-limit table and function. Set EVAL_SESSION_TOKEN to run them.");
+    console.log("Not run: the checks of a link preview that shows a first name. Set EVAL_SESSION_TOKEN to run them.");
   }
   if (failed.length) {
     console.log("");

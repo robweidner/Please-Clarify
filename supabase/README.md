@@ -175,6 +175,35 @@ The `status` function returns `brand_variant` to an authorized caller in every s
 
 The web app and the functions can deploy in either order. A web app that is newer than the functions shows the neutral screen for a link that is already answered or expired, because those replies do not name a brand yet. Answer links that exist keep their address and keep working.
 
+## The first name on a link preview
+
+The preview of a Please Clarify answer link can show the first name of the asker: "Maya has a question for you." The asker allows it for one clarification with `public_first_name: true` in the create call. Without that permission the preview is "A question for you."
+
+Where the name is:
+
+- The column `grills.preview_first_name` holds the permission and the public value together. Null means no permission, and it is the default. A value is one first name that a preview can show.
+- A check on the column accepts null, or one first name on a Please Clarify clarification. The rule for a first name is in `functions/_shared/preview-name.ts`: one word of 2 to 20 letters, with a hyphen or an apostrophe inside. The migration holds the same rule.
+- The migration grants nothing. The anonymous role and a signed-in account cannot read the column. Only the service role reads it.
+
+How the functions use it:
+
+- `grill` stores the name only when the value of `public_first_name` is `true`, the caller is an account, the clarification is a Please Clarify one, and `asker` starts with a first name. In every other case it stores nothing, and the create still succeeds. The reply holds `preview_first_name` in both cases. A value that is not `true` or `false` gets status 400 before the function counts the call.
+- `mcp` passes `brand_variant` and `public_first_name` to `grill`, and its result holds `preview_first_name`.
+- `preview` answers `GET /preview?id=<request_id>` with `{ "first_name": "<name>" }` or `{ "first_name": null }`. It takes no credential and reads that one column. An id with no clarification, an id with no permission, a Grill Them clarification and text that is not an id all get the same reply: status 200 with `first_name` null. A read uses up no token and changes nothing. The name stays in every state: waiting, answered and expired.
+- `status` does not return the column.
+
+The web app calls `preview` from its server for the page and the image of an answer link on a `pleaseclarify.*` host. It sends the id from the address and never the token. It waits 2.5 seconds at most. A late reply, a failed reply and a value that is not one first name all give the anonymous preview. `GRILL_THEM_FUNCTIONS_URL` sets the address, as it does for the `/api` rewrites. The change needs no new secret.
+
+Deploy order for a deployed project:
+
+1. Apply the migration `20261213192822_grills_preview_first_name.sql`. It adds one nullable column and one check, and it waits 5 seconds at most for its lock. If it stops with a lock timeout, it changed nothing. Run it again.
+2. Deploy the `grill`, `mcp` and `preview` functions. `preview` is a new function. `config.toml` sets `verify_jwt = false` for it, because a link preview has no credential.
+3. Deploy the web app.
+
+Each step is safe without the next one, and the previews stay anonymous until all three are in place. Do not deploy the functions before the migration: `grill` then answers status 500 to a create that asks for a name and would store one. Every other create works. A web app that is newer than the functions gets status 404 from `preview` and shows the anonymous preview.
+
+Rollback: deploy the earlier web app, and every preview is anonymous again. Then deploy the earlier `grill` and `mcp` functions, and delete the `preview` function if you want. The column stays. The earlier functions do not read or write it. If the Supabase GitHub integration deploys functions from `main`, stop that before the rollback.
+
 ## Tests
 
 Tests for the functions are in `functions/tests/`. They need no database and no network. A stand-in in memory answers the database calls. The functions use no package from `package.json`, and `DENO_NO_PACKAGE_JSON=1` tells Deno not to look for `node_modules`:
@@ -191,10 +220,16 @@ PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=postgres scripts/test-create-reserva
 
 A server in a container is on this machine for the script only when the container shares the network of the host, for example with `docker run --network host`. With a published port, the server reports the address of the container, and the script refuses it.
 
+The test for the migration of the link preview name has the same needs and the same two safeguards. It makes a database, applies the migration, and tries names that the column must accept and names that it must refuse. It also checks the lock timeout and the grants, and then it drops the database. `npm run test:database` runs both scripts:
+
+```bash
+PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=postgres scripts/test-preview-first-name.sh
+```
+
 The test for the web app's part of the limits needs no network. `npm run check` runs it:
 
 ```bash
 node --import ./lib/core/adapters/ts-resolve.mjs --test lib/cloud/caller-address.test.ts
 ```
 
-The `check` workflow runs all three on each pull request.
+The `check` workflow runs all four on each pull request.

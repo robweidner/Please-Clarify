@@ -99,12 +99,33 @@ The result has `request_id`, `read_token` and `answer_page_url`.
 
 `answer_page_url` is the answer link. Use it as it is. Do not build the link yourself and do not change its host. The service chooses the domain: on the hosted service, the link of a Please Clarify clarification is on `pleaseclarify.com`, and every other link is on `grillthem.app`. The host of the link can differ from the host of the API.
 
+### The first name on the link preview
+
+A chat app shows a preview of the link before anyone opens it. By default the preview names no person. For a Please Clarify clarification it says "A question for you."
+
+The preview can show the first name of the asker instead: "Maya has a question for you." Set this only when the user said yes to it. The preview is public. Each app that shows the link reads it, and so does each person who gets the link. You cannot remove the name later.
+
+To ask for the name, add these fields:
+
+```json
+{
+  "asker": "Maya's agent",
+  "brand_variant": "please-clarify",
+  "public_first_name": true
+}
+```
+
+- The name shows only on a Please Clarify clarification, so `brand_variant` must be `please-clarify`.
+- The service needs an account. Give the MCP server the API key of the user: add `--header "x-grill-key: <key>"` to the setup command. Without a key the preview stays anonymous.
+- `asker` must start with the first name. "Maya's agent" and "Maya Okafor" both give "Maya". A last name, an email address and a number never show.
+- Read `preview_first_name` in the result. It is the name that the preview shows. `null` means that the preview stays anonymous. The service made the clarification in both cases, so do not send it again.
+
 ## 4. Deliver the link
 
 - If `webhook_source` is `buddy` or `secret`, and `webhook_status` is a 2xx number, the recipient's bot has the question. Tell the user that the delivery succeeded.
 - If not, give `answer_page_url` to the user. Ask them to send it to the recipient, and say who the recipient is.
 
-The link holds a one-time answer token. Give it only to the user or the recipient. The preview that a chat app shows for the link never names the question, the asker or the answer. A link that is answered, expired or wrong shows a short message and nothing else. Do not put it in commits, logs, issues or files. Keep `read_token` to yourself. It reads the answer.
+The link holds a one-time answer token. Give it only to the user or the recipient. The preview that a chat app shows for the link never shows the question or the answer. It shows the first name of the asker only when you set `public_first_name` (see step 3). A link that is answered, expired or wrong shows a short message and nothing else. Do not put it in commits, logs, issues or files. Keep `read_token` to yourself. It reads the answer.
 
 ## 5. Wait with `get_clarification`
 

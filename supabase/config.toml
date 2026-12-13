@@ -15,3 +15,7 @@ verify_jwt = false
 
 [functions.mcp]
 verify_jwt = false
+
+# The web app asks this function for the first name of a link preview. It takes no credential.
+[functions.preview]
+verify_jwt = false
