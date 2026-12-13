@@ -119,7 +119,11 @@ from public.create_reservations
 where bucket like 'address:%' and created_at >= '<time from step 2>';
 ```
 
-The number must be 1 or more. A create with no key makes one reservation in a count whose name starts with `address:`. Another caller with no key can add to the number, so keep the time between step 2 and step 3 short. Together, the three steps show that the deployed function called `reserve_create` and that `reserve_create` wrote to the table. If the number is 0, the create did not go through `reserve_create`. Do step 1 again.
+The number must be 1 or more. A create with no key makes one reservation in a count whose name starts with `address:`.
+
+This check has a limit. The statement counts the reservations of all callers with no key from that time on. It cannot show which caller made a reservation. So a number of 1 or more shows only this: the table got one or more reservations of callers with no key at or after the time from step 2. It does not prove that one of them is from your create. A create of another caller in the same period gives the same number. Keep the time between step 2 and step 3 short, so that a reservation of another caller is less probable. The number also does not show which function accepted your create. Step 1 is the evidence for that: the functions with the limits accept a create only after `reserve_create` allows it.
+
+A number of 0 shows that the table has no such reservation from that time on. Then your create succeeded and made no reservation. First make sure that the time in the statement is correct for the clock and the time zone of the database, because a time that is too late also gives 0. Then do step 1 again.
 
 ### Owner check of the job
 
