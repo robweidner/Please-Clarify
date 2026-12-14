@@ -73,6 +73,17 @@ const TOOLS = [
           type: "string",
           description: "Optional name of the asker, shown to the recipient. Defaults to 'MCP agent'.",
         },
+        brand_variant: {
+          type: "string",
+          enum: ["grill-them", "please-clarify"],
+          description:
+            "The product that the clarification belongs to. Leave it out unless the asker uses Please Clarify. With please-clarify, the recipient gets the Please Clarify answer page.",
+        },
+        public_first_name: {
+          type: "boolean",
+          description:
+            "Set true only when the asker said that the public link preview may show their first name. The preview is public: every chat app and every person that gets the link can read it. It works only for a please-clarify clarification that you send with an API key, and only when the account owner has confirmed a first name at /settings/preview-name. The result has preview_first_name: the name that the preview shows, or null for the anonymous preview. Default false.",
+        },
       },
       anyOf: [{ required: ["question"] }, { required: ["questions"] }],
     },
@@ -139,8 +150,10 @@ async function callTool(
         "parent_grill_id",
         "buddy_id",
         "recipient_email",
+        "brand_variant",
+        "public_first_name",
       ]
-    ) if (a[k] != null) body[k] = a[k];
+    ) if (a[k] != null || (k === "public_first_name" && Object.hasOwn(a, k))) body[k] = a[k];
     // The grill function sees this function as the caller. Pass on the real caller address for the create limit.
     const r = await fetch(`${FN}/grill`, {
       method: "POST",
@@ -161,6 +174,8 @@ async function callTool(
       read_token: j.read_token,
       answer_page_url: j.answer_page_url,
       expires_at: j.expires_at,
+      // The first name that the public link preview shows, or null for the anonymous preview.
+      preview_first_name: j.preview_first_name ?? null,
       status: "pending",
       next: (webhook_source === "none"
         ? "No webhook was called. Share answer_page_url with the recipient, unless you sent this to a contact or an email address."

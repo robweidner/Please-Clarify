@@ -6,11 +6,12 @@
 // would (x-forwarded-proto: https). It also sends look-alike hosts, which must never redirect.
 // That server is a production build with no VERCEL_ENV, so its review routes must answer 404. A second
 // server with VERCEL_ENV=preview stands for a Vercel preview deployment and shows the review routes.
-// It calls no hosted service.
+// A stand-in on a local port takes the place of the `preview` Edge Function, which gives the first name
+// for a link preview. Both servers ask the stand-in, so this check calls no hosted service.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { request } from "node:http";
+import { createServer as createHttpServer, request } from "node:http";
 import { createServer } from "node:net";
 
 const GRILL = "grillthem.app";
@@ -28,11 +29,38 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
+// The stand-in for the `preview` Edge Function. Each id below gets its own reply. Any other id gets the
+// reply for a clarification that has no name to show. The stand-in keeps each request that it gets.
+const NAMED = "11111111-1111-4111-8111-111111111111";
+const UNKNOWN = "22222222-2222-4222-8222-222222222222";
+const FAILING = "33333333-3333-4333-8333-333333333333";
+const NOT_A_NAME = "44444444-4444-4444-8444-444444444444";
+const MORE_FIELDS = "55555555-5555-4555-8555-555555555555";
+const SLOW = "66666666-6666-4666-8666-666666666666";
+const ANONYMOUS_REPLY = [200, JSON.stringify({ first_name: null })];
+const STUB_REPLIES = {
+  [NAMED]: [200, JSON.stringify({ first_name: "Maya" })],
+  [FAILING]: [503, JSON.stringify({ error: "db_error" })],
+  [NOT_A_NAME]: [200, JSON.stringify({ first_name: "maya@example.com" })],
+  [MORE_FIELDS]: [200, JSON.stringify({ first_name: "Maya", last_name: "Fixture", question: "A fictional question" })],
+  // The web app waits 2.5 seconds for the name. This reply comes later than that.
+  [SLOW]: [200, JSON.stringify({ first_name: "Maya" }), 4000],
+};
+const stubCalls = [];
+const stub = createHttpServer((req, res) => {
+  const url = new URL(req.url, "http://stand-in");
+  stubCalls.push({ method: req.method, path: url.pathname, query: url.search, headers: req.headers });
+  const [status, body, delay = 0] = STUB_REPLIES[url.searchParams.get("id")] ?? ANONYMOUS_REPLY;
+  setTimeout(() => res.writeHead(status, { "content-type": "application/json" }).end(body), delay);
+});
+await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+const FUNCTIONS_URL = `http://127.0.0.1:${stub.address().port}/functions/v1`;
+
 let serverLog = "";
 // Starts `next start` on a free port. `vercelEnv` is the VERCEL_ENV of that server, or nothing.
 async function startServer(vercelEnv) {
   const port = await freePort();
-  const env = { ...process.env, PORT: String(port), NODE_ENV: "production" };
+  const env = { ...process.env, PORT: String(port), NODE_ENV: "production", GRILL_THEM_FUNCTIONS_URL: FUNCTIONS_URL };
   if (REDIRECT_ON) env.CLARIFY_REDIRECT_ORIGIN = "https://pleaseclarify.com";
   else delete env.CLARIFY_REDIRECT_ORIGIN;
   if (vercelEnv) env.VERCEL_ENV = vercelEnv;
@@ -201,8 +229,9 @@ try {
     }
   }
 
-  // Answer links. The server does not read the record, so both hosts start neutral: the neutral title, a
-  // white browser color and no mark of either product. Only the link preview follows the host.
+  // Answer links. The server reads no record for the page, so both hosts start neutral: the neutral title,
+  // a white browser color and no mark of either product. Only the link preview follows the host. These
+  // ids are not UUIDs, so the server asks nobody for a name.
   const titleOf = (html) => html.match(/<title>([^<]*)<\/title>/)?.[1] ?? null;
   const ANSWER = "/a/fictional-fixture";
   const previews = {};
@@ -246,7 +275,7 @@ try {
     checkPng(`${host}${ANSWER}/opengraph-image`, og);
     checkPng(`${host}${ANSWER}/twitter-image`, tw);
     check(`${host}${ANSWER}/twitter-image matches /opengraph-image`, og.body.equals(tw.body), `${sha(og.body)} vs ${sha(tw.body)}`);
-    // The picture reads no record: another id, a token in the address and plain http give the same bytes.
+    // Another id that is not a UUID, a token in the address and plain http give the same bytes.
     for (const [why, proto, path] of [["another link", "https", "/a/another-fixture/opengraph-image"], ["a token in the address", "https", `${ANSWER}/opengraph-image?t=fixture-token`], ["plain http", "http", `${ANSWER}/opengraph-image`]]) {
       const other = await get(host, proto, path);
       check(`${host} preview image is the same for ${why}`, other.status === 200 && other.body.equals(og.body), `status ${other.status}, sha ${sha(other.body)} vs ${sha(og.body)}`);
@@ -254,6 +283,73 @@ try {
     previews[host] = og.body;
   }
   check("the Please Clarify link preview is not the Grill Them one", Boolean(previews[GRILL] && previews[CLARIFY]) && !previews[GRILL].equals(previews[CLARIFY]), "same bytes or a missing image");
+  check("an answer link with an id that is not a UUID asks nobody for a name", stubCalls.length === 0, `${stubCalls.length} requests`);
+
+  // The first name on a Please Clarify link preview. The page and the picture ask the stand-in with the id
+  // only. The token of the link goes nowhere, and each reply that is not a usable first name gives the
+  // anonymous preview.
+  const NAMED_TITLE = "Maya has a question for you.";
+  const ANONYMOUS_TITLE = "A question for you.";
+  const titlesOf = (html) => [metaOf(html, "property", "og:title"), metaOf(html, "name", "twitter:title"), metaOf(html, "property", "og:image:alt"), metaOf(html, "name", "twitter:image:alt")];
+  const previewOf = (html) => JSON.stringify(titlesOf(html).concat(metaOf(html, "property", "og:description"), metaOf(html, "name", "twitter:description"), metaOf(html, "name", "description")));
+  const imageOf = async (host, html, name) => {
+    const address = metaOf(html, name === "og:image" ? "property" : "name", name) ?? "";
+    const origin = `https://${host}`;
+    return address.startsWith(origin) ? get(host, "https", address.slice(origin.length).replace(/&amp;/g, "&")) : { status: 0, headers: {}, body: Buffer.alloc(0) };
+  };
+  {
+    const tokenPage = await get(CLARIFY, "https", `/a/${NAMED}?t=fixture-token`);
+    const barePage = await get(CLARIFY, "https", `/a/${NAMED}`);
+    check("both named preview pages return 200", tokenPage.status === 200 && barePage.status === 200);
+    const withToken = tokenPage.body.toString();
+    const noToken = barePage.body.toString();
+    check(`${CLARIFY} names the asker in the preview of a link that has a name`,
+      titlesOf(withToken).every((t) => t === NAMED_TITLE) && metaOf(withToken, "property", "og:description") === "One question, a few choices. No app and no account.",
+      previewOf(withToken));
+    // The name is in the preview title and nowhere else on the page.
+    check(`${CLARIFY} keeps the neutral page title for a link that has a name`, titleOf(withToken) === "Answer link" && withToken.includes('data-answer-look="neutral"')
+      && !withToken.replaceAll(NAMED_TITLE, "").includes("Maya"), `title ${titleOf(withToken)}`);
+    check(`${CLARIFY} gives a link that has a name the same preview with and without a token`, previewOf(withToken) === previewOf(noToken), `${previewOf(withToken)} vs ${previewOf(noToken)}`);
+    const og = await imageOf(CLARIFY, withToken, "og:image");
+    const tw = await imageOf(CLARIFY, withToken, "twitter:image");
+    checkPng(`${CLARIFY}/a/<named>/opengraph-image`, og);
+    check(`${CLARIFY}/a/<named>/twitter-image matches /opengraph-image`, og.status === 200 && tw.status === 200 && og.body.equals(tw.body), `${sha(og.body)} vs ${sha(tw.body)}`);
+    check(`${CLARIFY} preview image of a link that has a name is not the anonymous one`, og.status === 200 && Boolean(previews[CLARIFY]) && !og.body.equals(previews[CLARIFY]), `sha ${sha(og.body)}`);
+    const review = await get(CLARIFY, "https", "/a/review/link-preview?name=Maya", undefined, preview);
+    check(`${CLARIFY} preview image of a link that has a name is the reviewed named picture`, review.status === 200 && og.body.equals(review.body), `${sha(og.body)} vs ${sha(review.body)}`);
+    const tokened = await get(CLARIFY, "https", `/a/${NAMED}/opengraph-image?t=fixture-token`);
+    check(`${CLARIFY} preview image of a link that has a name is the same with a token in the address`, tokened.status === 200 && tokened.body.equals(og.body), `status ${tokened.status}, sha ${sha(tokened.body)}`);
+
+    for (const [why, id] of [["no name", UNKNOWN], ["a failed read", FAILING], ["a value that is not a first name", NOT_A_NAME], ["a late reply", SLOW]]) {
+      const page = await get(CLARIFY, "https", `/a/${id}?t=fixture-token`);
+      const html = page.body.toString();
+      check(`${CLARIFY} gives the anonymous preview text for ${why}`, page.status === 200 && titlesOf(html).every((t) => t === ANONYMOUS_TITLE) && !html.includes("Maya") && !html.includes("example.com"), previewOf(html));
+      const image = await get(CLARIFY, "https", `/a/${id}/opengraph-image`);
+      check(`${CLARIFY} gives the anonymous preview image for ${why}`, image.status === 200 && Boolean(previews[CLARIFY]) && image.body.equals(previews[CLARIFY]), `status ${image.status}, sha ${sha(image.body)}`);
+    }
+    const more = (await get(CLARIFY, "https", `/a/${MORE_FIELDS}`)).body.toString();
+    check(`${CLARIFY} shows only the first name when the reply holds more fields`, titlesOf(more).every((t) => t === NAMED_TITLE) && !more.includes("Fixture") && !more.includes("fictional question"), previewOf(more));
+
+    // What the stand-in got: a GET of /functions/v1/preview with the id and nothing more.
+    const known = [NAMED, UNKNOWN, FAILING, NOT_A_NAME, MORE_FIELDS, SLOW];
+    const plain = stubCalls.length > 0 && stubCalls.every((call) => call.method === "GET" && call.path === "/functions/v1/preview"
+      && known.some((id) => call.query === `?id=${id}`));
+    check("each request for a name is a GET with the id only", plain, JSON.stringify(stubCalls.map((call) => `${call.method} ${call.path}${call.query}`).slice(0, 5)));
+    const sent = JSON.stringify(stubCalls);
+    check("no request for a name holds the token of the link or a credential", !sent.includes("fixture-token")
+      && stubCalls.every((call) => !("authorization" in call.headers) && !("apikey" in call.headers) && !("cookie" in call.headers)),
+      "a token or a credential header went to the stand-in");
+    check("no request for a name holds the host or the address of the visitor",
+      stubCalls.every((call) => !Object.keys(call.headers).some((name) => name.startsWith("x-forwarded") || name === "referer")), "a forwarded header went to the stand-in");
+
+    // Grill Them asks nobody: its link preview stays the same for the id that has a name.
+    const before = stubCalls.length;
+    const grill = (await get(GRILL, "https", `/a/${NAMED}?t=fixture-token`)).body.toString();
+    const grillImage = await get(GRILL, "https", `/a/${NAMED}/opengraph-image`);
+    check(`${GRILL} keeps the Grill Them preview for a link that has a name`, titlesOf(grill).every((t) => t === "A quick question for you") && !grill.includes("Maya")
+      && grillImage.status === 200 && Boolean(previews[GRILL]) && grillImage.body.equals(previews[GRILL]), previewOf(grill));
+    check(`${GRILL} asks nobody for a name`, stubCalls.length === before, `${stubCalls.length - before} requests`);
+  }
 
   // Review routes on a production build that is not a Vercel preview deployment: every one answers 404,
   // with or without a query, for a real state name and for an unknown one.
@@ -314,6 +410,8 @@ try {
 } finally {
   server.child.kill();
   preview.child.kill();
+  stub.close();
+  stub.closeAllConnections();
 }
 
 const errors = serverLog.split("\n").filter((l) => /error|EPROTO|⨯/i.test(l));

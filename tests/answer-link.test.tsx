@@ -11,8 +11,10 @@ import type { AnswerLink } from "@/app/a/[id]/useAnswerLink";
 import { REVIEW_STATES, reviewInfo, reviewOpen, reviewState, type ReviewEnv } from "@/app/a/review/states";
 import ClarifyAnswer, { ClientSettled } from "@/components/clarify/ClarifyAnswer";
 import { BRAND_TITLE, NEUTRAL_THEME, NEUTRAL_TITLE, hasCredentials, knownBrand, readReply, type Info } from "@/lib/answer-link";
-import { PREVIEW_SIZE, previewFirstName, previewLines, previewMetadata, previewTitle } from "@/lib/clarify/preview";
+import { PREVIEW_SIZE, isPreviewFirstName, previewLines, previewMetadata, previewTitle } from "@/lib/clarify/preview";
 import { PreviewCard } from "@/lib/clarify/preview-card";
+import { functionsUrl } from "@/lib/cloud/functions-url";
+import { fetchPreviewFirstName } from "@/lib/cloud/preview-name";
 
 function link(info: Info | null, extra: Partial<AnswerLink> = {}): AnswerLink {
   return { info, loadErr: false, unavailable: false, load: () => {}, state: "idle", sent: "", error: "", submit: async () => false, ...extra };
@@ -440,6 +442,15 @@ describe("review screens", () => {
   });
 });
 
+// Text that is one first name, and text that is not. The code, the Edge Functions and the database must
+// agree on each of them.
+const NAMES = ["Maya", "Al", "Anne-Marie", "Zoë", "D’Arcy", "O'Neil", "Łukasz", "Abcdefghijklmnopqrst"];
+const NOT_NAMES = [
+  "", " ", "M", "Maya Okafor", " Maya", "Maya ", "Maya\n", "Maya\nOkafor", "Maya\tOkafor", "maya@example.com", "https://example.com/maya",
+  "Maya2", "007", "Abcdefghijklmnopqrstu", "-Maya", "Maya-", "'Maya", "<b>Maya</b>", "Maya,", "Dr.", "Maya_Okafor", "Maya.Okafor",
+  "名前", "Майя", "Ma×ya", "😀",
+];
+
 describe("link preview of a Please Clarify answer link", () => {
   it("says who asks only with a usable first name", () => {
     assert.equal(previewTitle("Maya"), "Maya has a question for you.");
@@ -453,27 +464,27 @@ describe("link preview of a Please Clarify answer link", () => {
     }
   });
 
-  it("takes a first name only with the permission of the asker", () => {
-    for (const asker of ["Maya", "Maya Okafor", "Rob's AI", "maya@example.com"]) {
-      assert.equal(previewFirstName(asker, false), null, asker);
-      // Only the value true is a permission.
-      for (const loose of [undefined, null, 1, "true", "yes", {}]) assert.equal(previewFirstName(asker, loose as unknown as boolean), null, asker);
-    }
+  it("knows one first name from every other text", () => {
+    for (const name of NAMES) assert.equal(isPreviewFirstName(name), true, name);
+    for (const text of NOT_NAMES) assert.equal(isPreviewFirstName(text), false, JSON.stringify(text));
+    for (const value of [undefined, null, 7, true, {}, ["Maya"]]) assert.equal(isPreviewFirstName(value), false, JSON.stringify(value));
   });
 
-  it("takes only the first name, and only when the text is clearly a name", () => {
-    assert.equal(previewFirstName("Maya", true), "Maya");
-    assert.equal(previewFirstName("  Maya   Okafor ", true), "Maya");
-    assert.equal(previewFirstName("Anne-Marie Smith", true), "Anne-Marie");
-    assert.equal(previewFirstName("Zoë Brontë", true), "Zoë");
-    assert.equal(previewFirstName("D’Arcy Wren", true), "D’Arcy");
-    // An agent that asks for a person: the person.
-    assert.equal(previewFirstName("Rob's AI", true), "Rob");
-    for (const asker of [
-      "", "   ", null, undefined, "M", "maya@example.com", "Maya <maya@example.com>", "https://example.com/maya", "example.com/maya",
-      "Maya2", "007", "AI", "MCP agent", "an assistant", "Dr. Okafor", "Maya, Hartwell kitchen", "<b>Maya</b>", "Maya\nOkafor: the kitchen",
-      "Abcdefghijklmnopqrstuvwxyz", "-Maya", "Maya-", "名前", "Майя", "😀",
-    ]) assert.equal(previewFirstName(asker, true), null, JSON.stringify(asker));
+  it("has the same rule in the Edge Functions and in the database", () => {
+    const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    // The Edge Function copy: two lines that say what it is, then the file itself.
+    const copy = source("../supabase/functions/_shared/preview-name.ts").split("\n");
+    assert.match(copy[0], /^\/\/ Edge Function copy of lib\/clarify\/preview-name\.ts\./);
+    assert.equal(copy.slice(2).join("\n"), source("../lib/clarify/preview-name.ts"));
+    // The check on the column: the pattern of the migration, read as the database reads it.
+    const migration = source("../supabase/migrations/20261213192822_grills_preview_first_name.sql");
+    const pattern = migration.match(/preview_first_name ~ '(.+)'\n/)?.[1].replaceAll("''", "'");
+    assert.ok(pattern, "the migration holds the pattern");
+    const check = new RegExp(pattern);
+    for (const text of [...NAMES, ...NOT_NAMES]) assert.equal(check.test(text), isPreviewFirstName(text), JSON.stringify(text));
+    // The grill function fills the column with the shared rule, and the preview function checks with it.
+    assert.match(source("../supabase/functions/grill/index.ts"), /import \{ isPreviewFirstName \} from "\.\.\/_shared\/preview-name\.ts";/);
+    assert.match(source("../supabase/functions/preview/index.ts"), /import \{ isPreviewFirstName \} from "\.\.\/_shared\/preview-name\.ts";/);
   });
 
   it("draws the mark, the name of the product, one sentence and the domain, and nothing else", () => {
@@ -481,27 +492,188 @@ describe("link preview of a Please Clarify answer link", () => {
     assert.equal(text(), "Please Clarify A question for you. pleaseclarify.com");
     assert.equal(text(null), "Please Clarify A question for you. pleaseclarify.com");
     assert.equal(text("Maya"), "Please Clarify Maya has a question for you. pleaseclarify.com");
+    // Text that is not one first name gives the anonymous picture.
+    for (const other of NOT_NAMES) assert.equal(text(other), "Please Clarify A question for you. pleaseclarify.com", JSON.stringify(other));
     const card = renderToStaticMarkup(<PreviewCard />);
     assert.match(card, /padding:76px 84px;background:#C8BBFF;color:#221744/);
     assert.match(card, /font-size:48px/);
     assert.match(card, /font-size:98px;line-height:1\.02/);
+    // A name that is wider than the line breaks onto the next line, so the picture cuts off no letter.
+    assert.match(card, /font-size:98px;[^"]*word-break:break-word/);
     assert.match(card, /font-family:IBM Plex Mono;[^"]*font-size:31px/);
     assert.equal(card.match(/<img /g)?.length, 1);
     assert.deepEqual(PREVIEW_SIZE, { width: 1200, height: 630 });
   });
 
-  it("has no private field: its text and image address come from the id in the link alone", () => {
-    const image = (file: string) => [{ url: `/a/id-1/${file}`, width: 1200, height: 630, alt: "A question for you.", type: "image/png" }];
-    assert.deepEqual(previewMetadata("id-1"), {
-      description: "One question, a few choices. No app and no account.",
-      openGraph: { title: "A question for you.", description: "One question, a few choices. No app and no account.", type: "website", images: image("opengraph-image") },
-      twitter: { card: "summary_large_image", title: "A question for you.", description: "One question, a few choices. No app and no account.", images: image("twitter-image") },
-    });
-    // The function takes no token and no record, so a caller with no valid token gets the same preview.
-    assert.equal(previewMetadata.length, 1);
-    const all = JSON.stringify(previewMetadata("id-1"));
-    for (const pattern of [...PRIVATE.filter((p) => !/id-1/.test(p.source)), /token/i, /[?&]t=/, /@/, /answer/i]) assert.doesNotMatch(all, pattern);
+  it("has no private field: its text and image address come from the id in the link and the allowed first name alone", () => {
+    const fields = (title: string) => {
+      const image = (file: string) => [{ url: `/a/id-1/${file}`, width: 1200, height: 630, alt: title, type: "image/png" }];
+      return {
+        description: "One question, a few choices. No app and no account.",
+        openGraph: { title, description: "One question, a few choices. No app and no account.", type: "website", images: image("opengraph-image") },
+        twitter: { card: "summary_large_image", title, description: "One question, a few choices. No app and no account.", images: image("twitter-image") },
+      };
+    };
+    assert.deepEqual(previewMetadata("id-1"), fields("A question for you."));
+    assert.deepEqual(previewMetadata("id-1", null), fields("A question for you."));
+    assert.deepEqual(previewMetadata("id-1", "Dana"), fields("Dana has a question for you."));
+    // The function takes the id and a first name. It takes no token and no record.
+    assert.equal(previewMetadata.length, 2);
+    // Text that is not one first name gives the anonymous preview.
+    for (const other of NOT_NAMES) assert.deepEqual(previewMetadata("id-1", other), fields("A question for you."), JSON.stringify(other));
+    for (const all of [JSON.stringify(previewMetadata("id-1")), JSON.stringify(previewMetadata("id-1", "Dana"))])
+      for (const pattern of [...PRIVATE.filter((p) => !/id-1/.test(p.source)), /token/i, /[?&]t=/, /@/, /answer/i]) assert.doesNotMatch(all, pattern);
     // An id is only ever part of a path.
-    assert.equal(previewMetadata("../x?t=secret#y").openGraph.images[0].url, "/a/..%2Fx%3Ft%3Dsecret%23y/opengraph-image");
+    assert.equal(previewMetadata("../x?t=secret#y", "Dana").openGraph.images[0].url, "/a/..%2Fx%3Ft%3Dsecret%23y/opengraph-image");
+  });
+});
+
+describe("read of the first name for a link preview", () => {
+  const ID = "0b9f6c1e-5d1a-4c57-9d0e-3f2a7b8c9d10";
+  const BASE = "https://functions.test.example/functions/v1";
+  type Call = { url: string; init: RequestInit | undefined };
+  // A stand-in for fetch. It writes down each call and gives the reply that a test asks for. No network.
+  const fetcher = (reply: () => Response | Promise<Response>) => {
+    const calls: Call[] = [];
+    const run = (async (url: string | URL | Request, init?: RequestInit) => { calls.push({ url: String(url), init }); return reply(); }) as typeof fetch;
+    return { run, calls };
+  };
+  const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  it("gives the first name that the preview function names", async () => {
+    const { run, calls } = fetcher(json({ first_name: "Maya" }));
+    assert.equal(await fetchPreviewFirstName(ID, run, BASE), "Maya");
+    assert.equal(calls.length, 1);
+  });
+
+  it("sends the id and nothing else, by GET, with no credential", async () => {
+    const { run, calls } = fetcher(json({ first_name: "Maya" }));
+    await fetchPreviewFirstName(ID, run, BASE);
+    assert.equal(calls[0].url, `${BASE}/preview?id=${ID}`);
+    const init = calls[0].init ?? {};
+    assert.equal(init.method, undefined);
+    assert.equal(init.body, undefined);
+    assert.deepEqual(init.headers, { accept: "application/json" });
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.redirect, "error");
+    assert.ok(init.signal instanceof AbortSignal);
+    // The one thing that a caller must give is the id, so the function has no place for a token.
+    assert.equal(fetchPreviewFirstName.length, 1);
+  });
+
+  it("sends no request for text that is not an id", async () => {
+    const { run, calls } = fetcher(json({ first_name: "Maya" }));
+    for (const id of ["", "id-1", "fictional-fixture", "review", `${ID}x`, ` ${ID}`, `${ID}&t=secret`, `${ID}/../status`, `${ID}?id=other`, "is.null", "../x?t=secret#y"])
+      assert.equal(await fetchPreviewFirstName(id, run, BASE), null, JSON.stringify(id));
+    assert.equal(calls.length, 0);
+  });
+
+  it("gives no name for every reply but one first name", async () => {
+    const replies: [string, () => Response | Promise<Response>][] = [
+      ["no permission", json({ first_name: null })],
+      ["a database failure", json({ error: "db_error" }, 503)],
+      ["a function that is not there", json({ message: "not found" }, 404)],
+      ["a refusal", json({ error: "unauthorized" }, 401)],
+      ["a name with another status", json({ first_name: "Maya" }, 201)],
+      ["a redirect", () => new Response(null, { status: 302, headers: { location: "https://other.example/" } })],
+      ["a full name", json({ first_name: "Maya Okafor" })],
+      ["an email address", json({ first_name: "maya@example.com" })],
+      ["markup", json({ first_name: "<b>Maya</b>" })],
+      ["a number", json({ first_name: 7 })],
+      ["a list", json({ first_name: ["Maya"] })],
+      ["the row of the clarification", json({ asker: "Maya Okafor", question: "Which day works?", first_name: null })],
+      ["another field name", json({ name: "Maya", preview_first_name: "Maya", asker: "Maya" })],
+      ["a list as the body", json(["Maya"])],
+      ["text as the body", json("Maya")],
+      ["nothing as the body", json(null)],
+      ["a body that is not JSON", () => new Response("Maya", { status: 200 })],
+      ["a failed connection", () => { throw new TypeError("fetch failed"); }],
+      ["a reply that took too long", () => { throw new DOMException("The operation timed out.", "TimeoutError"); }],
+    ];
+    for (const [why, reply] of replies) {
+      const { run, calls } = fetcher(reply);
+      assert.equal(await fetchPreviewFirstName(ID, run, BASE), null, why);
+      assert.equal(calls.length, 1, why);
+    }
+  });
+
+  it("asks the functions address of the web app, the one that the rewrites use", () => {
+    const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    // The rewrites and the reader take the address from one file, so they cannot name two services.
+    const config = source("../next.config.ts");
+    assert.match(config, /import \{ functionsUrl \} from "\.\/lib\/cloud\/functions-url";/);
+    assert.match(config, /const FN = functionsUrl\(\);/);
+    assert.doesNotMatch(config, /https?:\/\//);
+    const reader = source("../lib/cloud/preview-name.ts");
+    assert.match(reader, /import \{ functionsUrl \} from "\.\/functions-url";/);
+    assert.match(reader, /base = functionsUrl\(\)/);
+    assert.doesNotMatch(reader, /https?:\/\//);
+    assert.equal(functionsUrl(undefined), functionsUrl(""));
+    assert.match(functionsUrl(""), /^https:\/\/[^/]+\/functions\/v1$/);
+    assert.equal(functionsUrl("http://127.0.0.1:54321/functions/v1//"), "http://127.0.0.1:54321/functions/v1");
+  });
+
+  it("is the only thing that the page and the image take from the request besides the host", () => {
+    const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    // The preview of the page: the host, then the id of the path. Never the query, where the token is.
+    const page = source("../app/a/[id]/page.tsx");
+    const preview = page.slice(page.indexOf("export async function generateMetadata"), page.indexOf("export const viewport"));
+    assert.match(preview, /^export async function generateMetadata\(\{ params \}: \{ params: Promise<\{ id: string \}> \}\)/);
+    assert.match(preview, /if \(!isClarifyHost\(\(await headers\(\)\)\.get\("host"\)\)\) return \{\};\n  const \{ id \} = await params;\n/);
+    assert.match(preview, /return previewMetadata\(id, await readPreviewFirstName\(id\)\);/);
+    assert.doesNotMatch(preview, /searchParams|query|cookies\(|\bt\b/);
+    // The image: the same two things. It has no request object and no query.
+    const image = source("../app/a/[id]/opengraph-image.tsx");
+    assert.match(image, /export default async function OgImage\(\{ params \}: \{ params: Promise<\{ id: string \}> \}\) \{/);
+    assert.match(image, /if \(isClarifyHost\(\(await headers\(\)\)\.get\("host"\)\)\) return answerPreviewImage\(await readPreviewFirstName\(\(await params\)\.id\)\);/);
+    assert.doesNotMatch(image, /searchParams|request|cookies\(/i);
+    assert.equal(image.split("readPreviewFirstName(").length, 2);
+    assert.equal(source("../app/a/[id]/twitter-image.tsx").trim(), 'export { default, alt, size, contentType } from "./opengraph-image";');
+    // On a host that is not pleaseclarify.*, neither one asks for a name: the check of the host comes first.
+    assert.ok(preview.indexOf("isClarifyHost") < preview.indexOf("readPreviewFirstName"));
+    assert.ok(image.indexOf("if (isClarifyHost") < image.indexOf("return new ImageResponse("));
+  });
+});
+
+describe("owner confirmation endpoint", () => {
+  it("verifies the session, scopes reads, writes and clears to its owner, and requires confirmation", async t => {
+    const { GET, PUT, DELETE } = await import("@/app/api/preview-name/route");
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      const url = new URL(req.url);
+      assert.equal(url.hostname, "preview.test");
+      if (url.pathname === "/auth/v1/user") {
+        const token = req.headers.get("authorization");
+        if (token !== "Bearer session-a") return Response.json({ message: "invalid" }, { status: 401 });
+        return Response.json({ id: "owner-a" });
+      }
+      assert.equal(url.pathname, "/rest/v1/confirmed_preview_names");
+      if (req.method === "POST") {
+        assert.deepEqual(await req.json(), { owner_id: "owner-a", first_name: "Maya" });
+        return new Response(null, { status: 201 });
+      }
+      assert.equal(url.searchParams.get("owner_id"), "eq.owner-a");
+      return req.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json([{ first_name: "Maya" }]);
+    });
+    const before = { ...process.env };
+    try {
+      process.env.SUPABASE_URL = "https://preview.test";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+      const request = (data?: unknown, token = "session-a") => new Request("http://localhost/api/preview-name?owner_id=other", {
+        method: data ? "PUT" : "GET", headers: { authorization: `Bearer ${token}` },
+        body: data ? JSON.stringify(data) : undefined,
+      });
+      assert.equal((await GET(request(undefined, "gt_live_agent"))).status, 401);
+      assert.equal((await PUT(request({ first_name: "Maya" }))).status, 400);
+      assert.equal((await PUT(request({ first_name: "Maya Okafor", confirmed: true }))).status, 400);
+      assert.equal((await PUT(request({ first_name: "Maya", owner_id: "other", confirmed: true }))).status, 200);
+      assert.deepEqual(await (await GET(request())).json(), { first_name: "Maya" });
+      assert.deepEqual(await (await DELETE(request())).json(), { first_name: null });
+    } finally {
+      for (const key of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
+        if (before[key] === undefined) delete process.env[key];
+        else process.env[key] = before[key];
+      }
+    }
   });
 });

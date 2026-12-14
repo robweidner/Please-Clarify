@@ -39,9 +39,10 @@ jobs:
           deno-version: 2.9.8
       - run: deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
 
-  # The test of the create-limit migration, on a database that lives only for this job.
+  # The tests of two migrations, on a database server that lives only for this job: the create limits,
+  # and the first name of a link preview.
   # The server shares the network of the runner, so its end of each connection is a loopback address.
-  # The test script refuses a server at any other address, and a service container has another address.
+  # Each test script refuses a server at any other address, and a service container has another address.
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -62,6 +63,12 @@ jobs:
           docker logs postgres
           exit 1
       - run: scripts/test-create-reservations.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+      - run: scripts/test-preview-first-name.sh
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"

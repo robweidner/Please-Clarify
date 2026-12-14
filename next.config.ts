@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
+import { functionsUrl } from "./lib/cloud/functions-url";
 
 // API runs as Supabase Edge Functions; proxy /api/<name> to them.
-// GRILL_THEM_FUNCTIONS_URL points this web app at the functions of another project, for example a test project.
-const FN = (process.env.GRILL_THEM_FUNCTIONS_URL || "https://zllvbbqyylomeqqpyllu.supabase.co/functions/v1")
-  .replace(/\/+$/, "");
+// lib/cloud/functions-url.ts holds the address. The server of the web app uses the same one.
+const FN = functionsUrl();
 
 const nextConfig: NextConfig = {
   async rewrites() {

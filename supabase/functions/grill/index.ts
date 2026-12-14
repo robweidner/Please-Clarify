@@ -19,6 +19,7 @@ import {
 } from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
 import { answerPageUrl, siteBase } from "../_shared/links.ts";
+import { isPreviewFirstName } from "../_shared/preview-name.ts";
 // POST /api/grill : create a clarifying question, return a single-use answer token.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -77,6 +78,10 @@ Deno.serve(async (req) => {
       error: "webhook_url_disabled",
       detail: "Webhooks are routed exclusively via server-side WEBHOOK_<SLUG> secrets.",
     }, 400);
+  }
+  // The permission to show a first name in the public link preview. Only the value true is a permission.
+  if (Object.hasOwn(body, "public_first_name") && typeof body.public_first_name !== "boolean") {
+    return json({ error: "invalid_public_first_name", detail: "public_first_name must be true or false." }, 400);
   }
   if (demo) {
     body = {
@@ -252,6 +257,11 @@ Deno.serve(async (req) => {
       body.options.every((o) => typeof o === "string")
     ? body.options
     : questions[0].options.map((o) => o.label);
+  // Snapshot only the authenticated owner's explicit setting for this question.
+  const confirmed = asker_user_id && brand_variant === "please-clarify" && body.public_first_name === true
+    ? (await rows("confirmed_preview_names", { owner_id: "eq." + asker_user_id, select: "first_name" }))[0]?.first_name
+    : null;
+  const preview_first_name = isPreviewFirstName(confirmed) ? confirmed : null;
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const token_hash = await sha256hex(token);
   const read_token = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -281,6 +291,9 @@ Deno.serve(async (req) => {
       parent_grill_id: body.parent_grill_id ?? null,
       buddy_id: buddy?.id ?? null,
       recipient_user_id,
+      // Only a create with a name sends the column. A create with none works as before, also on a
+      // database that does not have the column yet.
+      ...(preview_first_name ? { preview_first_name, preview_name_confirmed: true } : {}),
       ...(demo ? { expires_at: new Date(Date.now() + 7200000).toISOString() } : {}),
     }),
   });
@@ -302,6 +315,8 @@ Deno.serve(async (req) => {
     status_url,
     expires_at: row.expires_at,
     webhook_source,
+    // What the public link preview shows of the asker: one first name, or null for the anonymous preview.
+    preview_first_name,
   };
 
   if (email || recipient_user_id) {

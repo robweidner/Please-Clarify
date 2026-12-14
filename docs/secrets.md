@@ -33,7 +33,7 @@ This page holds names only. Do not put a value in this repository, in an issue o
 | `LEGACY_WEBHOOK_USER_IDS` | Functions and web app | private | `prd` | You need it only with `WEBHOOK_<SLUG>`. It is a comma-separated list of the auth user ids that own the `WEBHOOK_<SLUG>` addresses. Both sides need the same value. |
 | `AI_GATEWAY_API_KEY` | Functions and web app | secret | `prd` | Optional. The key for AI drafting and for suggested options. Without it, those features are off. |
 | `AI_GATEWAY_MODEL` | Functions and web app | public | `prd` | Optional. The model id. The code has a default. |
-| `GRILL_THEM_FUNCTIONS_URL` | Web app | public | `prd_vercel` | The address of your functions. Set it for your own deployment. If it is not set, the web app uses the address in the code. |
+| `GRILL_THEM_FUNCTIONS_URL` | Web app | public | `prd_vercel` | The address of your functions. Set it for your own deployment. If it is not set, the web app uses the address in the code. The web app reads it when it builds, for the `/api` rewrites, and when it runs, for the first name on a link preview. Give both the same value. |
 | `CLARIFY_REDIRECT_ORIGIN` | Web app | public | `prd_vercel` | Optional. The redirect switch that `README.md` describes. |
 | `CALLER_ADDRESS_HEADER` | Web app | public | None on Vercel | You need it only on a web host that is not Vercel. Set it at that host. The web app ignores it when `VERCEL` is `1`. See the note on `VERCEL` below and [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 

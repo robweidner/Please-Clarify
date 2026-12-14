@@ -1,8 +1,8 @@
-import { PREVIEW_BRAND, PREVIEW_DOMAIN, previewLines } from "./preview";
+import { PREVIEW_BRAND, PREVIEW_DOMAIN, isPreviewFirstName, previewLines } from "./preview";
 
 // The picture of a Please Clarify link preview: 1200 x 630, the mark and the name, one sentence and the
 // domain. It takes a first name or nothing, so it cannot draw anything else about a Clarification.
-// lib/cloud/answer-preview.tsx turns it into a PNG.
+// Text that is not one first name gives the anonymous picture. lib/cloud/answer-preview.tsx turns it into a PNG.
 
 const LILAC = "#C8BBFF";
 const INK = "#221744";
@@ -15,6 +15,7 @@ const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 38"><path 
 const MARK_URI = `data:image/svg+xml,${encodeURIComponent(MARK)}`;
 
 export function PreviewCard({ firstName }: { firstName?: string | null }) {
+  const name = isPreviewFirstName(firstName) ? firstName : null;
   return (
     <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "76px 84px", background: LILAC, color: INK, fontFamily: "DM Sans", fontWeight: 800 }}>
       <div style={{ display: "flex", alignItems: "center" }}>
@@ -22,8 +23,9 @@ export function PreviewCard({ firstName }: { firstName?: string | null }) {
         <img src={MARK_URI} width={66} height={48} alt="" />
         <div style={{ display: "flex", marginLeft: 13, fontSize: 48, fontWeight: 900, lineHeight: 1.2, letterSpacing: -0.0625 * 48 }}>{PREVIEW_BRAND}</div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", fontSize: 98, lineHeight: 1.02, letterSpacing: TRACKING * 98 }}>
-        {previewLines(firstName).map((line) => (
+      {/* A name that is wider than the line breaks onto the next line. It never runs off the picture. */}
+      <div style={{ display: "flex", flexDirection: "column", fontSize: 98, lineHeight: 1.02, letterSpacing: TRACKING * 98, wordBreak: "break-word" }}>
+        {previewLines(name).map((line) => (
           <div key={line} style={{ display: "flex" }}>{line}</div>
         ))}
       </div>

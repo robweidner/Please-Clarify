@@ -173,7 +173,25 @@ The `grill` function builds the answer link with the rule in `functions/_shared/
 
 The `status` function returns `brand_variant` to an authorized caller in every state: waiting, answered and expired. The answer page uses it to show the page of the right product on either domain. A refused reply (401 or 404) holds no field of the clarification. A call with no credential gets `error` and one fixed `detail` line. Every other refused call gets only `error`.
 
-The web app and the functions can deploy in either order. A web app that is newer than the functions shows the neutral screen for a link that is already answered or expired, because those replies do not name a brand yet. Answer links that exist keep their address and keep working.
+For the earlier brand-only change the components could deploy in either order. For named previews follow the migration, functions, web order below. A web app that is newer than the functions shows the neutral screen for a link that is already answered or expired, because those replies do not name a brand yet. Answer links that exist keep their address and keep working.
+
+## The first name on a link preview
+
+The preview of a Please Clarify answer link can show the first name of the asker: "Maya has a question for you." The asker allows it for one clarification with `public_first_name: true` in the create call. Without that permission the preview is "A question for you."
+
+The signed-in owner confirms the exact name at `/settings/preview-name`. The web route verifies the session and reads or writes only that owner's record in `confirmed_preview_names` using the service role. Browser database roles have no access. API keys and MCP tools can opt in for a question but cannot set a name. Omitted consent defaults to false. Explicit null and other non-booleans return 400.
+
+On an opted-in Please Clarify create, the server copies the authenticated owner's confirmed name to the question. Updating or clearing the setting affects future questions only. Existing links and cached previews retain their original text.
+
+Anyone with a request ID can call `GET /functions/v1/preview?id=<id>` directly, on any host, without a token. It exposes the confirmed snapshot across pending, answered and expired states. Anonymous and unknown IDs yield the same successful response body. Timing can vary. The table belongs to the Realtime publication. Verify the actual subscriber payload for asker, recipient and unrelated accounts in staging before rollout, including column grants and RLS. The private settings table is outside this publication.
+
+The page, Open Graph image and Twitter image may each call the function. The web process shares up to 128 ID lookups per 10 seconds. The Edge Function coalesces requests by ID within each isolate and admits up to 64 new database lookups per 10-second window per isolate. Separate isolates have separate budgets. An overloaded or unavailable reader gives the web app an anonymous fallback. The web fetch uses a 2.5-second timeout. DNS, scheduling, image rendering and page delivery affect total time.
+
+1. Apply the snapshot migration, the separate constraint validation migration, then the private settings migration. The first transaction adds the check as NOT VALID. The exclusive lock is released before the second transaction scans existing rows. The confirmation flag defaults to false on older snapshots.
+2. Deploy the grill, mcp and preview functions. The public reader is directly accessible at this point.
+3. Deploy the web app, including the signed-in settings page.
+
+For rollback, disable or remove the public preview function first and verify a direct request with a previously named ID returns no name. Restore the earlier web app and writer functions. Keep the additive schema. Chat clients may retain previously cached images and text.
 
 ## Tests
 
@@ -191,10 +209,16 @@ PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=postgres scripts/test-create-reserva
 
 A server in a container is on this machine for the script only when the container shares the network of the host, for example with `docker run --network host`. With a published port, the server reports the address of the container, and the script refuses it.
 
+The test for the migration of the link preview name has the same needs and the same two safeguards. It makes a database, applies the migration, and tries names that the column must accept and names that it must refuse. It also checks the lock timeout and the grants, and then it drops the database. `npm run test:database` runs both scripts:
+
+```bash
+PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=postgres scripts/test-preview-first-name.sh
+```
+
 The test for the web app's part of the limits needs no network. `npm run check` runs it:
 
 ```bash
 node --import ./lib/core/adapters/ts-resolve.mjs --test lib/cloud/caller-address.test.ts
 ```
 
-The `check` workflow runs all three on each pull request.
+The `check` workflow runs all four on each pull request.

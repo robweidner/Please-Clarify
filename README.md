@@ -49,10 +49,10 @@ Recipient ───▶ /api/answer│                         └─▶ contact 
 Anyone ──────▶ /api/status┘
 ```
 
-- **Frontend:** Next.js 16 + Tailwind 4 on Vercel. `next.config.ts` rewrites `/api/{grill,answer,status,mcp}` to the Edge Functions.
+- **Frontend:** Next.js 16 + Tailwind 4 on Vercel. `next.config.ts` rewrites `/api/{grill,answer,status,mcp}` to the Edge Functions. For the link preview of a Please Clarify answer link, the server of the web app also asks the `preview` function for a first name.
 - **Supabase Auth:** Google OAuth for askers. The redirect uses the page origin, and the canonical domain is `https://grillthem.app`.
 - **Postgres + locked RLS:** `public.grills` has RLS on, and the anonymous role has no grant on it. A signed-in account reads selected columns of the rows where it is the asker or the recipient, through column grants and a policy. All writes go through the Edge Functions with the service role.
-- **4 Edge Functions:** `grill` (create), `answer` (submit), `status` (recipient, asker and public-count views), and `mcp` (Streamable HTTP MCP endpoint).
+- **5 Edge Functions:** `grill` (create), `answer` (submit), `status` (recipient, asker and public-count views), `mcp` (Streamable HTTP MCP endpoint), and `preview` (the first name that a Please Clarify link preview can show).
 - **Webhook routing:** clients cannot send an arbitrary `webhook_url`. A caller with a key reaches the webhook of its own contact when the `recipient` label matches that contact. A caller with no credential reaches no webhook, and the result has `webhook_source: "none"`. The `WEBHOOK_<SLUG>` function secrets are a legacy route that only an operator account reaches.
 
 ## Security model
@@ -60,8 +60,9 @@ Anyone ──────▶ /api/status┘
 - **Answer tokens** are random, single-use, and stored hashed. They arrive only in the answer link (`?t=`) and are sent as `Authorization: Bearer` on `POST /api/answer`.
 - **Read tokens** are separate from answer tokens. A recipient's link cannot read the answer. Only the asker (read token or Supabase JWT) can.
 - **A create call cannot name a webhook address.** A destination is the saved webhook of a contact, or a legacy function secret that only an operator account reaches. A contact webhook must be a public https address, and the connection is pinned to the address that passed the check.
-- **The `grill` function limits creation by the hour.** This item describes the code in this repository, with its default numbers. A caller with no credential gets 30 clarifications in one hour. The count is by address for a caller that comes through the web app. Callers that go straight to the functions address share one count. An account gets 120. The function marks a create for mail when the create can send mail, and an account gets 20 of those. A marked create counts also when no mail goes out. The database counts and reserves each create in one transaction, so creates at the same moment cannot pass a number together. A refused create returns 429 with the time to retry. Reading and answering have no limit. For a caller with no credential, the database stores a keyed hash of the address and never the address. A job that runs every ten minutes deletes the rows that are older than one hour. A late or failed job leaves the rows for longer. The same address gives the same hash while the key stays the same. The job does not delete rows from a backup. See `supabase/README.md` for the secrets, the migration that the limits need, and the owner checks.
-- **The answer page leaks nothing:** `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and link preview metadata that never includes the question, the asker, a client or an answer. The preview reads no record, so it is the same with and without a valid token. All routes send `X-Content-Type-Options: nosniff`.
+- **The `grill` function limits creation by the hour.** This item describes the code in this repository, with its default numbers. A caller with no credential gets 30 clarifications in one hour. The count is by address for a caller that comes through the web app. Callers that go straight to the functions address share one count. An account gets 120. The function marks a create for mail when the create can send mail, and an account gets 20 of those. A marked create counts also when no mail goes out. The database counts and reserves each create in one transaction, so creates at the same moment cannot pass a number together. A refused create returns 429 with the time to retry. Answer and status requests do not use the create limit. Public name lookups have a separate limit. For a caller with no credential, the database stores a keyed hash of the address and never the address. A job that runs every ten minutes deletes the rows that are older than one hour. A late or failed job leaves the rows for longer. The same address gives the same hash while the key stays the same. The job does not delete rows from a backup. See `supabase/README.md` for the secrets, the migration that the limits need, and the owner checks.
+- **The answer page leaks nothing:** `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and link preview metadata that never includes the question, the note of the asker, a client, an answer, an email address or a last name. All routes send `X-Content-Type-Options: nosniff`.
+- **A link preview shows a first name only with permission.** The permission is off by default, and the asker gives it for one Please Clarify clarification with `public_first_name: true`. The preview comes from the id in the link and never from the token. So it is the same with a valid token, a wrong token and no token, and a read of the preview uses up nothing. A link that has no name to show and a link that does not exist get the same anonymous preview. See [The first name on a link preview](#the-first-name-on-a-link-preview).
 - **An answer link that cannot be opened shows one screen.** A missing token, a wrong token and a missing record get the same words, the tab title "Answer link" and no icon. A link that is already answered shows no answer and does not name the person who answered.
 - **The page footer tells recipients:** "This is one quick question. It never asks for passwords, codes, or payment."
 - **Dashboard links** are kept in `localStorage` per user (`grill-them:links:<user id>`), so a shared browser does not show one account's links to another.
@@ -90,14 +91,38 @@ Tools: `ask_for_clarification` (returns an answer link and a read token) and `ge
 
 | Call | Returns |
 | --- | --- |
-| `POST /api/grill` `{ asker, question, recipient?, context?, options?, source? }` | `{ request_id, answer_token, read_token, answer_url, answer_page_url, status_url, expires_at, webhook_source, webhook_status? }` |
+| `POST /api/grill` `{ asker, question, recipient?, context?, options?, source?, brand_variant?, public_first_name? }` | `{ request_id, answer_token, read_token, answer_url, answer_page_url, status_url, expires_at, preview_first_name, webhook_source, webhook_status? }` |
 | `POST /api/grill` `{ source: "try_it", asker: "Rob's AI", question: "demo" }` | A fixed-copy demo grill and its `answer_page_url` |
 | `GET /api/status?count=1` | `{ answered_count }` |
 | `GET /api/status?id=<id>&t=<answer_token>` | Recipient view: question, context and options while pending. `brand_variant` in every state. Never the answer. |
 | `GET /api/status?id=<id>&r=<read_token>` | Asker view: `{ status, answer, answered_by, answered_at }` |
 | `POST /api/answer` (Bearer answer token) `{ request_id, answer, answered_by }` | `{ ok: true }` |
 
-`answer_page_url` is the answer link. On the hosted service, the link of a Please Clarify clarification (`brand_variant: "please-clarify"`) is on `https://pleaseclarify.com`. Every other answer link, and every API address, is on `https://grillthem.app`. A deployment with its own `BASE_URL` keeps every link on that address. A link opens the same page on either domain, so older links keep working. On `pleaseclarify.com` the link preview is the Please Clarify one: "A question for you." It names no person, because the code holds no permission to show a first name in public.
+`answer_page_url` is the answer link. On the hosted service, the link of a Please Clarify clarification (`brand_variant: "please-clarify"`) is on `https://pleaseclarify.com`. Every other answer link, and every API address, is on `https://grillthem.app`. A deployment with its own `BASE_URL` keeps every link on that address. A link opens the same page on either domain, so older links keep working. On `pleaseclarify.com` the link preview is the Please Clarify one: "A question for you." When the asker allowed it, the preview is "<First name> has a question for you."
+
+### The first name on a link preview
+
+A link preview is public. Anyone with the request ID can read the public preview endpoint directly. Each chat app or mail app that shows the link reads it, and so does each person who gets the link. For that reason the preview of a Please Clarify answer link is anonymous by default.
+
+To show the first name of the asker, send `public_first_name: true` in the create call. The value must be `true` or `false`. Any other value gets status 400 with `invalid_public_first_name`. The service stores a first name only when all of these are true:
+
+- `public_first_name` is `true`.
+- The caller is an account: a signed-in session or an API key.
+- `brand_variant` is `please-clarify`.
+- The signed-in account owner has confirmed the exact first name at `/settings/preview-name`. Clearing or replacing it affects future questions only. Existing links and cached previews keep their original text.
+
+In every other case the create call still succeeds, and the preview stays anonymous. The reply always has `preview_first_name`. It holds the first name that the preview shows, or `null`.
+
+What you can expect from the service:
+
+- The preview shows the first name and the fixed sentence. It never shows a last name, an email address, the question, the note of the asker or an answer.
+- The name stays on the preview for the life of the clarification: waiting, answered and expired. No call removes it later. Ask the person before you set the permission.
+- The web app gets the name from the `preview` function with the id of the clarification. It sends no token. For an id with no name to show, and for an id that does not exist, the function gives the same reply.
+- A Grill Them link and its preview do not change.
+- The MCP tool `ask_for_clarification` takes the same two fields, `brand_variant` and `public_first_name`, and its result has `preview_first_name`.
+- The Clarification Hub has no control for the permission yet.
+
+The open-source [Claude](skills/grill-them-claude/SKILL.md), [Codex](skills/grill-them-codex/SKILL.md) and [Grok](skills/grill-them-grok/SKILL.md) skills describe the same per-question consent.
 
 ## Scope notes
 

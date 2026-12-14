@@ -98,7 +98,7 @@ const modes = [
 
 const stack = [
   { title: "Postgres + locked RLS", body: "RLS on, no client policies. Askers read only their own grills; everything else goes through the service role." },
-  { title: "4 Edge Functions", body: "grill, answer, status and mcp: token checks, delivery and secret-routed webhooks." },
+  { title: "5 Edge Functions", body: "grill, answer, status, mcp and preview handle questions, replies, delivery and public previews." },
   { title: "Supabase Auth", body: "Google sign-in for askers. Recipients never need an account." },
   { title: "Streamable HTTP MCP", body: "Any agent plugs in and asks with one tool call, using its own gt_live_... key." },
 ];
