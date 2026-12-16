@@ -1,5 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
 import type { AnswerEntry, AnswersMap, QuestionSpec } from "@/lib/core/types";
 import { hasAnswer, summarizeAnswers } from "@/lib/core/types";
 import type { GrillSubmission } from "@/components/SteppedGrill";
@@ -61,7 +66,7 @@ function Option({ on, label, description, recommended, other = false, disabled, 
 }) {
   const tone = on ? look.option.on : other ? look.option.other : look.option.off;
   return (
-    <button
+    <Button variant="plain" size="plain"
       type="button"
       aria-pressed={on}
       disabled={disabled}
@@ -80,11 +85,11 @@ function Option({ on, label, description, recommended, other = false, disabled, 
         <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
       )}
       <Ring on={on} look={look} />
-    </button>
+    </Button>
   );
 }
 
-export default function QuestionForm({ sender, context, questions, withNote, sending = false, error = "", focusFirst = false, look = CLARIFY_LOOK, onSubmit }: {
+export default function QuestionForm({ sender, context, questions, withNote, sending = false, error = "", focusFirst = false, preview = false, look = CLARIFY_LOOK, onSubmit }: {
   sender: string;
   context?: string | null;
   questions: QuestionSpec[];
@@ -94,6 +99,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   error?: string;
   // Focus the question when the card appears, as when the sample shows another question.
   focusFirst?: boolean;
+  preview?: boolean;
   look?: FormLook;
   onSubmit: (submission: ClarifySubmission) => void;
 }) {
@@ -179,10 +185,10 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   const headingId = `question-${index}`;
   const hintId = "answer-hint";
   const primaryReady = last ? allReady : ready;
-  const sendLabel = several ? "Send answers" : "Send answer";
+  const sendLabel = preview ? "Finish preview" : several ? "Send answers" : "Send answer";
 
   return (
-    <div className={look.card}>
+    <Card className={look.card + " gap-0 ring-0 text-base"}>
       <p className={`m-0 text-sm leading-5 ${look.quiet}`}>{sender}</p>
       {several && context && <p className={`mt-0.5 text-sm leading-5 ${look.quiet}`}>{context}</p>}
       {several && (
@@ -224,7 +230,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
         {/* allowOther=false is advisory (lib/core/types.ts): the client can still write their own answer,
             through a quieter text control instead of the "Other…" choice. */}
         {hasOptions && !q.allowOther && (
-          <button
+          <Button variant="plain" size="plain"
             type="button"
             aria-expanded={draft.other}
             aria-controls={draft.other ? `own-${index}` : undefined}
@@ -233,13 +239,13 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
             className={`mt-3 inline-flex min-h-11 items-center self-start rounded-md px-1 text-[15px] font-medium ${look.link} underline underline-offset-4 transition ${look.linkHover} disabled:cursor-not-allowed ${look.focus} focus-visible:outline-solid`}
           >
             Write my own answer
-          </button>
+          </Button>
         )}
 
         {showOwn && (
           <>
-            <label htmlFor={`own-${index}`} className={`${look.label} mt-4`}>In your own words</label>
-            <textarea
+            <Label htmlFor={`own-${index}`} className={`${look.label} mt-4`}>In your own words</Label>
+            <Textarea
               id={`own-${index}`}
               ref={ownField}
               rows={3}
@@ -254,20 +260,20 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
         )}
 
         {several && withNote && hasOptions && !showNote && !(draft.other && !q.multiSelect) && (
-          <button
+          <Button variant="plain" size="plain"
             type="button"
             disabled={sending}
             onClick={() => { patch({ noteOpen: true }); setFocusField("note"); }}
             className={`mt-2.5 min-h-11 self-start rounded px-1 text-[15px] font-medium ${look.link} underline underline-offset-4 ${look.linkHover} ${look.focus}`}
           >
             Add a note
-          </button>
+          </Button>
         )}
 
         {showNote && (
           <>
-            <label htmlFor={`note-${index}`} className={`${look.label} mt-4`}>Add a note (optional)</label>
-            <textarea
+            <Label htmlFor={`note-${index}`} className={`${look.label} mt-4`}>Add a note (optional)</Label>
+            <Textarea
               id={`note-${index}`}
               ref={noteField}
               rows={2}
@@ -283,8 +289,8 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
 
       {last && (
         <>
-          <label htmlFor="answer-name" className={`${look.label} mt-4`}>Your name (optional)</label>
-          <input
+          <Label htmlFor="answer-name" className={`${look.label} mt-4`}>Your name (optional)</Label>
+          <Input
             id="answer-name"
             type="text"
             maxLength={60}
@@ -301,11 +307,11 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
 
       <div className="mt-4 flex gap-2.5">
         {several && index > 0 && (
-          <button type="button" onClick={() => go(index - 1)} disabled={sending} className={`${look.back} ${look.focus}`}>
+          <Button variant="plain" size="plain" type="button" onClick={() => go(index - 1)} disabled={sending} className={`${look.back} ${look.focus}`}>
             Back
-          </button>
+          </Button>
         )}
-        <button
+        <Button variant="plain" size="plain"
           type="button"
           disabled={sending || !primaryReady}
           aria-busy={sending}
@@ -314,11 +320,11 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
           className={`${look.primary.base} flex-1 ${sending ? `${look.primary.on} cursor-wait opacity-80` : primaryReady ? look.primary.on : look.primary.off}`}
         >
           {sending ? "Sending…" : last ? sendLabel : "Next"}
-        </button>
+        </Button>
       </div>
       {!primaryReady && !sending && (
         <p id={hintId} className={`mt-2.5 text-center text-[13px] leading-[18px] ${look.quiet}`}>{HINT}</p>
       )}
-    </div>
+    </Card>
   );
 }

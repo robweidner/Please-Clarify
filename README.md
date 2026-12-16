@@ -13,6 +13,14 @@ This repository holds two products.
 
 The same page also serves Please Clarify at `/?brand=clarify` and on a `pleaseclarify.*` domain. On a `pleaseclarify.*` host the page is the home page, and canonical and social URLs point to `https://pleaseclarify.com`. Elsewhere they point to `https://grillthem.app/clarify` and its social card. On `pleaseclarify.com` and `www.pleaseclarify.com`, `/clarify` redirects to `https://pleaseclarify.com/`. Set `CLARIFY_REDIRECT_ORIGIN=https://pleaseclarify.com` to redirect `grillthem.app/clarify` there permanently. It is off by default. Any other value leaves it off. Answer links and email links still use `https://grillthem.app` on both hosts. After `npm run build`, `npm run test:hosts` checks both hosts on a local production server, over plain HTTP and behind forwarded HTTPS. `npm run test:hosts:redirect` runs the same checks with the redirect switch on. The Please Clarify page does not name Grill Them, except in one small footer link.
 
+## Start a clarification
+
+Open **Get started** at `/clarify/start`. Describe what you do. If you use it for work, you can also enter a company name or website. The optional `?company=Example` parameter fills in that field. Use public company names only in URLs.
+
+The app uses the role and the answers to suggest questions. For companies listed in `CLARIFY_START_SITES`, the server also checks the title and description of the public homepage. It only fetches configured domains. The interview uses written branches and works without an AI key.
+
+You can edit and preview the questions before you create a link. **Share my answers** lets you share your setup summary separately. Creating a link saves the sender name, questions and choices. It sends no message. Give the answer link to one person. Keep the private reply link for yourself. Anyone with that second link can read the reply.
+
 ## 10-second demo
 
 1. Open https://grillthem.app

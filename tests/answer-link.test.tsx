@@ -170,9 +170,9 @@ describe("neutral answer page", () => {
     assert.match(screen, /aria-pressed="false"[^>]*>.*Tuesday/);
     assert.match(screen, /aria-pressed="false"[^>]*>.*Thursday/);
     assert.match(screen, /Other…/);
-    assert.match(screen, /<label for="note-0"[^>]*>Add a note \(optional\)<\/label>/);
-    assert.match(screen, /<label for="answer-name"[^>]*>Your name \(optional\)<\/label>/);
-    assert.match(screen, /<button type="button" disabled=""[^>]*>Send answer<\/button>/);
+    assert.match(screen, /<label[^>]* for="note-0"[^>]*>Add a note \(optional\)<\/label>/);
+    assert.match(screen, /<label[^>]* for="answer-name"[^>]*>Your name \(optional\)<\/label>/);
+    assert.match(screen, /<button[^>]* type="button" disabled=""[^>]*>Send answer<\/button>/);
     // The form is outside the live region, so a tap does not read the whole form again.
     assert.match(screen, /<div aria-live="polite" aria-atomic="true" data-screen="question"><\/div>/);
     const sending = html(link(waiting, { state: "sending" }));

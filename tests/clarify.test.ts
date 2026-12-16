@@ -223,7 +223,7 @@ describe("Other… follows allowOther", () => {
     const html = form(false);
     assert.ok(!html.includes("Other…"));
     assert.ok(html.includes(">A<") && html.includes(">B<"));
-    assert.match(html, /<button type="button" aria-expanded="false"[^>]*>Write my own answer<\/button>/);
+    assert.match(html, /<button[^>]* type="button" aria-expanded="false"[^>]*>Write my own answer<\/button>/);
     // Collapsed: no text field until the client asks for one.
     assert.ok(!html.includes("In your own words"));
   });

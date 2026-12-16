@@ -4,6 +4,8 @@ import { BRANDS, isClarifyHost } from "@/lib/cloud/brand";
 import { GRILL_ORIGIN } from "@/lib/cloud/domains";
 import { CLIENT_WORK_FALLBACK, SAMPLE_PARAM, clientWorkSampleId, isSampleId, rememberSample, sampleById } from "@/lib/clarify/samples";
 import SignInButton from "@/components/SignInButton";
+import Mark from "./clarify/Mark";
+import { Button } from "@/components/ui/button";
 import AnsweredCounter from "@/components/AnsweredCounter";
 
 // Please Clarify is the hosted product for people who do not live in a terminal. This file must not
@@ -57,15 +59,6 @@ const channels = [
 ];
 
 const label = "text-xs font-semibold uppercase tracking-[0.16em]";
-
-function Mark() {
-  return (
-    <svg viewBox="0 0 28 28" className="h-7 w-7" aria-hidden="true">
-      <path d="M6 18a8 8 0 0 1 16 0Z" className="fill-ochre" />
-      <rect x="3" y="20" width="22" height="2.2" rx="1.1" className="fill-sage" />
-    </svg>
-  );
-}
 
 function Check({ className = "" }: { className?: string }) {
   return (
@@ -233,6 +226,7 @@ export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyH
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-walnut">{subhead}</p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <a href={sampleHref} className={sampleLink}>{tryLabel}</a>
+              <Button asChild variant="link" className="h-11 px-0 text-base"><a href="/clarify/start">Get started</a></Button>
               <AnsweredCounter theme="light" label="questions answered" />
             </div>
             <p className="mt-4 text-sm text-walnut">No sign-in to try. You answer one sample question, the way your client would.</p>
