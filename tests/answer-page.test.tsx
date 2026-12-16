@@ -94,9 +94,9 @@ describe("Please Clarify answer page", () => {
     assert.match(html, /pick the right gift/);
     assert.match(html, /aria-pressed="false"[^>]*>.*Charcoal/);
     assert.match(html, /Other…/);
-    assert.match(html, /<label for="note-0"[^>]*>Add a note \(optional\)<\/label>/);
-    assert.match(html, /<label for="answer-name"[^>]*>Your name \(optional\)<\/label><input id="answer-name"/);
-    assert.match(html, /<button type="button" disabled=""[^>]*aria-describedby="answer-hint"[^>]*>Send answer<\/button>/);
+    assert.match(html, /<label[^>]* for="note-0"[^>]*>Add a note \(optional\)<\/label>/);
+    assert.match(html, /<label[^>]* for="answer-name"[^>]*>Your name \(optional\)<\/label><input[^>]* id="answer-name"/);
+    assert.match(html, /<button[^>]* type="button" disabled=""[^>]*aria-describedby="answer-hint"[^>]*>Send answer<\/button>/);
     assert.match(html, /<p id="answer-hint"[^>]*>Tap an answer, or write your own\.<\/p>/);
   });
 

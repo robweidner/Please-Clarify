@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:is(.dark *));
+
 @theme inline {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --color-coal: #0b0a0a;
@@ -19,6 +21,21 @@
   --color-ochre: #b86b22;
   /* Ochre reaches only 3.8:1 on paper. Small text uses this deeper tone (6:1). */
   --color-ochre-deep: #8a4b12;
+
+  /* shadcn/ui uses the existing Please Clarify palette. */
+  --color-background: var(--color-paper);
+  --color-foreground: var(--color-ink);
+  --color-card-foreground: var(--color-ink);
+  --color-primary: var(--color-sage);
+  --color-primary-foreground: var(--color-card);
+  --color-muted: var(--color-oat);
+  --color-muted-foreground: var(--color-walnut);
+  --color-secondary: var(--color-oat);
+  --color-secondary-foreground: var(--color-ink);
+  --color-border: var(--color-hairline);
+  --color-input: #978c79;
+  --color-ring: var(--color-sage);
+  --color-destructive: #922f16;
 }
 
 html { scroll-behavior: smooth; }
