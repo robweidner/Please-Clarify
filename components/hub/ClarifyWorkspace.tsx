@@ -4,6 +4,7 @@ import { summarizeAnswers } from "@/lib/core/types";
 import { questionsOf, timeLabel, type Grill } from "@/lib/grills";
 import { REPLY_VIEWS, replyRows, type ReplyView } from "@/components/hub/clarify-replies";
 import styles from "./ClarifyWorkspace.module.css";
+import { ClipPlayer, useReplyClips } from "./ReplyRecordings";
 
 type View = ReplyView | "outbox" | "inbox" | "buddies" | "connect";
 const labels: Record<View, string> = {
@@ -22,24 +23,31 @@ function Avatar({ name, tone = "lavender" }: { name: string; tone?: typeof tones
 
 function Reply({ row }: { row: Grill }) {
   const questions = questionsOf(row);
+  const { clips, removed } = useReplyClips(row.id);
+  const walkthrough = clips.filter((c) => c.question === "all");
+  const clipsFor = (id: string) => clips.filter((c) => c.question === id);
   const replies = questions.flatMap((question) => {
     const entry = row.answers?.[question.id];
     if (!entry || (!entry.selected.length && !entry.otherText?.trim())) return [];
     return [{ question, picked: entry.selected.join(", "), other: entry.otherText?.trim() }];
   });
-  if (!replies.length) return <div className={styles.answer}><small>Answer</small><p>{row.answer || "No answer text is available."}</p></div>;
+  const removedNote = removed && <div className={styles.note}><small>Recordings</small><div>The recordings were removed after 30 days.</div></div>;
+  if (!replies.length) return <div className={styles.answer}><small>Answer</small><p>{row.answer || "No answer text is available."}</p>{clips.map((c) => <ClipPlayer key={c.url} clip={c} questions={questions} />)}{removedNote}</div>;
   const extra = row.answer?.trim();
   const hasExtra = extra && row.answers && extra !== summarizeAnswers(questions, row.answers);
   return <div className={styles.answer}>
     <small>{questions.length > 1 ? "Answers" : "Answer"}</small>
+    {walkthrough.map((c) => <ClipPlayer key={c.url} clip={c} questions={questions} />)}
     {replies.map(({ question, picked, other }) => (
       <div key={question.id}>
         {question !== questions[0] && <div>{question.prompt}</div>}
         <p>{picked || other}</p>
         {picked && other && <div className={styles.note}><small>Note</small><div>{other}</div></div>}
+        {clipsFor(question.id).map((c) => <ClipPlayer key={c.url} clip={c} />)}
       </div>
     ))}
     {hasExtra && <div className={styles.note}><small>Written answer</small><div>{extra}</div></div>}
+    {removedNote}
   </div>;
 }
 

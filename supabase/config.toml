@@ -19,3 +19,7 @@ verify_jwt = false
 # The web app asks this function for the first name of a link preview. It takes no credential.
 [functions.preview]
 verify_jwt = false
+
+# The answer page asks this function for a place to upload a voice or screen clip. It takes the answer token.
+[functions.recording]
+verify_jwt = false

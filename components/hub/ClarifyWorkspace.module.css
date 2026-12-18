@@ -230,3 +230,5 @@
   border-color: #3d32ce;
   color: #fff;
 }
+.clip { display: block; width: 100%; max-height: 360px; margin-top: 6px; border-radius: 12px; background: #000; }
+audio.clip { background: transparent; }
