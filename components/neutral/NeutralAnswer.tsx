@@ -156,6 +156,7 @@ export default function NeutralAnswer({ link, focus = false }: {
         context={info.context}
         questions={questions}
         withNote
+        upload={link.uploadClip}
         sending={state === "sending"}
         error={error ? COULD_NOT_SEND : ""}
         focusFirst={focus}

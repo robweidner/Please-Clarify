@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GrillSubmission } from "@/components/SteppedGrill";
 import { hasCredentials, readReply, type Info, type Read } from "@/lib/answer-link";
+import { plainType, type ClipRef } from "@/lib/clarify/recording";
 
 export type { Info };
 
@@ -19,7 +20,9 @@ export type AnswerLink = {
   state: "idle" | "sending" | "done";
   sent: string;
   error: SendError;
-  submit: (submission: GrillSubmission) => Promise<boolean>;
+  submit: (submission: GrillSubmission & { recordings?: ClipRef[] }) => Promise<boolean>;
+  // Uploads one voice or screen clip for this link and returns its path. Absent where a page cannot record.
+  uploadClip?: (blob: Blob) => Promise<string | null>;
 };
 
 // Loads one answer link and sends its answer. Every look of the answer page shares this, so they behave the same.
@@ -55,7 +58,27 @@ export function useAnswerLink(id: string, t: string): AnswerLink {
   const settle = (status: "answered" | "expired") =>
     setRead((now) => (now?.kind === "ready" ? { kind: "ready", info: { ...now.info, status } } : now));
 
-  async function submit({ answers, summary, name }: GrillSubmission): Promise<boolean> {
+  async function uploadClip(blob: Blob): Promise<string | null> {
+    const mime = plainType(blob.type);
+    if (!mime) return null;
+    try {
+      const r = await fetch("/api/recording", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
+        body: JSON.stringify({ request_id: id, mime, bytes: blob.size }),
+      });
+      if (!r.ok) return null;
+      const { path, upload_url } = await r.json();
+      if (typeof path !== "string" || typeof upload_url !== "string") return null;
+      // The signed URL is the only credential the upload needs.
+      const put = await fetch(upload_url, { method: "PUT", headers: { "Content-Type": mime, "x-upsert": "false" }, body: blob });
+      return put.ok ? path : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function submit({ answers, summary, name, recordings }: GrillSubmission & { recordings?: ClipRef[] }): Promise<boolean> {
     if (!summary || state === "sending") return false;
     // Only a grill that came with questions[] gets the structured answers map back.
     const structured = Array.isArray(info?.questions) && info.questions.length > 0;
@@ -64,7 +87,7 @@ export function useAnswerLink(id: string, t: string): AnswerLink {
       const r = await fetch("/api/answer", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ request_id: id, ...(structured ? { answers } : {}), answer: summary, answered_by: name || "Answered via link" }),
+        body: JSON.stringify({ request_id: id, ...(structured ? { answers } : {}), answer: summary, answered_by: name || "Answered via link", ...(recordings?.length ? { recordings } : {}) }),
       });
       if (r.ok) { setSent(summary); setState("done"); return true; }
       const j = await r.json().catch(() => ({}));
@@ -79,5 +102,5 @@ export function useAnswerLink(id: string, t: string): AnswerLink {
     return false;
   }
 
-  return { info, loadErr: read?.kind === "failed", unavailable: read?.kind === "unavailable", load, state, sent, error, submit };
+  return { info, loadErr: read?.kind === "failed", unavailable: read?.kind === "unavailable", load, state, sent, error, submit, uploadClip };
 }

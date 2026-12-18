@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -8,20 +8,24 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AnswerEntry, AnswersMap, QuestionSpec } from "@/lib/core/types";
 import { hasAnswer, summarizeAnswers } from "@/lib/core/types";
 import type { GrillSubmission } from "@/components/SteppedGrill";
+import { WALKTHROUGH, WALKTHROUGH_NOTE, clipNote, type ClipDraft, type ClipRef } from "@/lib/clarify/recording";
 import { CLARIFY_LOOK, SendError, type FormLook, type SettledEntry } from "./ui";
+import Recorder, { type Uploader } from "./Recorder";
 
 // The question card: one question, or several shown one at a time with Back and Next.
 // Please Clarify draws it in its own look. An answer link with no known brand passes a plain look.
 
-export type ClarifySubmission = GrillSubmission & { entries: SettledEntry[] };
+export type ClarifySubmission = GrillSubmission & { entries: SettledEntry[]; recordings?: ClipRef[] };
 
 const MAX = 400;
 const OTHER = "Other…";
 const HINT = "Tap an answer, or write your own.";
+const HINT_WITH_RECORDING = "Tap an answer, write your own, or record it.";
 
 // What the client has entered for one question. `own` is the "In your own words" text and counts only
-// while Other is picked. `note` is the optional note next to a listed answer.
-export type Draft = { picked: string[]; other: boolean; own: string; note: string; noteOpen: boolean };
+// while Other is picked. `note` is the optional note next to a listed answer. `clip` is a voice note or a
+// screen recording for this question, already uploaded.
+export type Draft = { picked: string[]; other: boolean; own: string; note: string; noteOpen: boolean; clip?: ClipDraft };
 const EMPTY: Draft = { picked: [], other: false, own: "", note: "", noteOpen: false };
 
 // The note shows next to listed answers, so it counts unless the client is writing a single own answer.
@@ -32,23 +36,30 @@ function ownAndNote(q: QuestionSpec, d: Draft) {
   return { ownAnswer, own, note };
 }
 
-// An answer is a listed choice or the client's own words. The optional note alone is not an answer.
-export function isAnswered(q: QuestionSpec, d: Draft) {
+// An answer is a listed choice, the client's own words or a recording. The optional note alone is not an
+// answer. A walkthrough recorded for every question answers each of them.
+export function isAnswered(q: QuestionSpec, d: Draft, walkthrough = false) {
   const { ownAnswer, own } = ownAndNote(q, d);
-  return (!(ownAnswer && !q.multiSelect) && d.picked.length > 0) || own.length > 0;
+  return (!(ownAnswer && !q.multiSelect) && d.picked.length > 0) || own.length > 0 || !!d.clip || walkthrough;
 }
 
-export function toEntry(q: QuestionSpec, d: Draft): AnswerEntry {
+// A recording adds a line to the written answer, so the asker's agent sees it in the text as well.
+export function toEntry(q: QuestionSpec, d: Draft, walkthrough = false): AnswerEntry {
   const { ownAnswer, own, note } = ownAndNote(q, d);
-  const text = [own, note].filter(Boolean).join("\n\n");
   const selected = ownAnswer && !q.multiSelect ? [] : d.picked;
+  const said = [own, note].filter(Boolean);
+  const recorded = d.clip ? clipNote(d.clip) : walkthrough && !selected.length && !said.length ? WALKTHROUGH_NOTE : "";
+  const text = [...said, recorded].filter(Boolean).join("\n\n");
   return { selected, ...(text ? { otherText: text } : {}) };
 }
 
-export function toSettled(q: QuestionSpec, d: Draft, withPrompt: boolean): SettledEntry {
+export function toSettled(q: QuestionSpec, d: Draft, withPrompt: boolean, walkthrough = false): SettledEntry {
   const { ownAnswer, own, note } = ownAndNote(q, d);
-  const answer = ownAnswer ? (q.multiSelect ? [...d.picked, own].filter(Boolean).join(", ") : own) : d.picked.join(", ");
-  return { ...(withPrompt ? { prompt: q.prompt } : {}), answer, ...(note ? { note } : {}) };
+  const words = ownAnswer ? (q.multiSelect ? [...d.picked, own].filter(Boolean).join(", ") : own) : d.picked.join(", ");
+  const answer = words || (d.clip ? clipNote(d.clip) : walkthrough ? WALKTHROUGH_NOTE : "");
+  const extra = words && d.clip ? clipNote(d.clip) : "";
+  const fullNote = [note, extra].filter(Boolean).join(" ");
+  return { ...(withPrompt ? { prompt: q.prompt } : {}), answer, ...(fullNote ? { note: fullNote } : {}) };
 }
 
 function Ring({ on, look }: { on: boolean; look: FormLook }) {
@@ -89,7 +100,7 @@ function Option({ on, label, description, recommended, other = false, disabled, 
   );
 }
 
-export default function QuestionForm({ sender, context, questions, withNote, sending = false, error = "", focusFirst = false, preview = false, look = CLARIFY_LOOK, onSubmit }: {
+export default function QuestionForm({ sender, context, questions, withNote, sending = false, error = "", focusFirst = false, preview = false, look = CLARIFY_LOOK, upload, onSubmit }: {
   sender: string;
   context?: string | null;
   questions: QuestionSpec[];
@@ -101,12 +112,20 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   focusFirst?: boolean;
   preview?: boolean;
   look?: FormLook;
+  // Turns on voice and screen recording. A real answer link passes it. The sample and the preview do not.
+  upload?: Uploader;
   onSubmit: (submission: ClarifySubmission) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [step, setStep] = useState(0);
   const [moved, setMoved] = useState(focusFirst);
   const [name, setName] = useState("");
+  // One recording that walks through every question, instead of one each.
+  const [walkthrough, setWalkthrough] = useState<ClipDraft | null>(null);
+  // Recorders that are recording or uploading. Send waits for them.
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const markBusy = useCallback((id: string, on: boolean) => setBusy((all) => (!!all[id] === on ? all : { ...all, [id]: on })), []);
+  const recording = Object.values(busy).some(Boolean);
   // A field that just opened and should take focus once it is on screen.
   const [focusField, setFocusField] = useState<"own" | "note" | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -125,7 +144,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   // Several: "Add a note" opens it.
   const showNote = withNote && hasOptions && !(draft.other && !q.multiSelect) && (!several || draft.noteOpen);
 
-  const answered = (i: number) => isAnswered(questions[i], drafts[questions[i].id] ?? EMPTY);
+  const answered = (i: number) => isAnswered(questions[i], drafts[questions[i].id] ?? EMPTY, !!walkthrough);
   const ready = answered(index);
   const allReady = questions.every((_, i) => answered(i));
 
@@ -169,22 +188,27 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   }
 
   function send() {
-    if (sending || !allReady) return;
+    if (sending || recording || !allReady) return;
     const answers: AnswersMap = {};
     const entries: SettledEntry[] = [];
+    const recordings: ClipRef[] = [];
+    const ref = (clip: ClipDraft, question: string): ClipRef =>
+      ({ path: clip.path, question, kind: clip.kind, ...(clip.durationMs ? { duration_ms: clip.durationMs } : {}) });
+    if (walkthrough) recordings.push(ref(walkthrough, WALKTHROUGH));
     for (const item of questions) {
       const d = drafts[item.id] ?? EMPTY;
-      const entry = toEntry(item, d);
+      const entry = toEntry(item, d, !!walkthrough);
       if (!hasAnswer(entry)) continue;
       answers[item.id] = entry;
-      entries.push(toSettled(item, d, several));
+      entries.push(toSettled(item, d, several, !!walkthrough));
+      if (d.clip) recordings.push(ref(d.clip, item.id));
     }
-    onSubmit({ answers, summary: summarizeAnswers(questions, answers), name: name.trim(), entries });
+    onSubmit({ answers, summary: summarizeAnswers(questions, answers), name: name.trim(), entries, ...(recordings.length ? { recordings } : {}) });
   }
 
   const headingId = `question-${index}`;
   const hintId = "answer-hint";
-  const primaryReady = last ? allReady : ready;
+  const primaryReady = (last ? allReady : ready) && !recording;
   const sendLabel = preview ? "Finish preview" : several ? "Send answers" : "Send answer";
 
   return (
@@ -199,6 +223,21 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
               <span key={item.id} className={`h-1 rounded-full ${i === index ? look.step.on : i < index ? look.step.done : look.step.todo}`} />
             ))}
           </div>
+          {upload && index === 0 && (
+            <Recorder
+              id="walkthrough"
+              look={look}
+              clip={walkthrough ?? undefined}
+              upload={upload}
+              disabled={sending}
+              onClip={setWalkthrough}
+              onBusy={(on) => markBusy("walkthrough", on)}
+              intro={`Easier to show than tell? Record one walkthrough that covers all ${total} questions.`}
+            />
+          )}
+          {upload && index > 0 && walkthrough && (
+            <p className={`mt-3 text-sm leading-5 ${look.quiet}`}>Your recorded walkthrough covers this question.</p>
+          )}
         </>
       )}
 
@@ -285,6 +324,19 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
             />
           </>
         )}
+
+        {upload && (
+          <Recorder
+            id={q.id}
+            look={look}
+            clip={draft.clip}
+            upload={upload}
+            disabled={sending}
+            onClip={(clip) => patch({ clip: clip ?? undefined })}
+            onBusy={(on) => markBusy(q.id, on)}
+            warn={!several}
+          />
+        )}
       </div>
 
       {last && (
@@ -307,7 +359,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
 
       <div className="mt-4 flex gap-2.5">
         {several && index > 0 && (
-          <Button variant="plain" size="plain" type="button" onClick={() => go(index - 1)} disabled={sending} className={`${look.back} ${look.focus}`}>
+          <Button variant="plain" size="plain" type="button" onClick={() => go(index - 1)} disabled={sending || recording} className={`${look.back} ${look.focus}`}>
             Back
           </Button>
         )}
@@ -323,7 +375,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
         </Button>
       </div>
       {!primaryReady && !sending && (
-        <p id={hintId} className={`mt-2.5 text-center text-[13px] leading-[18px] ${look.quiet}`}>{HINT}</p>
+        <p id={hintId} className={`mt-2.5 text-center text-[13px] leading-[18px] ${look.quiet}`}>{recording ? "Finish your recording first." : upload ? HINT_WITH_RECORDING : HINT}</p>
       )}
     </Card>
   );

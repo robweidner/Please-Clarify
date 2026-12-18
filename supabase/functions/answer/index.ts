@@ -4,7 +4,10 @@ import {
   normalizeQuestionsInput,
 } from "../_shared/schema.ts";
 import { background, identify, notify } from "../_shared/backend.ts";
+import { type Clip, clipsOf, removeClips, settleClips } from "../_shared/recordings.ts";
 // POST /api/answer : Authorization: Bearer <answer_token>, body {request_id, answer, answered_by}
+// Optional `recordings`: [{path, question, kind, duration_ms}], clips that /api/recording issued for this
+// clarification. `question` is a question id, or "all" for one walkthrough of every question.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type",
@@ -58,22 +61,37 @@ Deno.serve(async (req) => {
     scope = "recipient_user_id=eq." + user;
   }
   let answers = null;
-  if (b.answers !== undefined) {
+  let issued: Clip[] = [];
+  let clips: { sent: Clip[]; unsent: Clip[] } = { sent: [], unsent: [] };
+  if (b.answers !== undefined || b.recordings !== undefined) {
     const res = await fetch(
-      sbUrl + "/rest/v1/grills?id=eq." + id + "&" + scope + "&select=questions,question,options",
+      sbUrl + "/rest/v1/grills?id=eq." + id + "&" + scope + "&select=questions,question,options,recordings",
       { headers: H },
     );
     if (!res.ok) return json({ error: "db_error" }, 500);
     const [row] = await res.json();
     if (!row) return json({ error: "invalid_token" }, 401);
+    let questions;
     try {
-      const questions = row.questions?.length
+      questions = row.questions?.length
         ? row.questions
         : normalizeQuestionsInput({ question: row.question, options: row.options });
-      answers = normalizeAnswers(questions, b.answers);
-      answer ??= formatAnswersSummary(questions, answers);
     } catch {
       return json({ error: "invalid_answers" }, 400);
+    }
+    if (b.answers !== undefined) {
+      try {
+        answers = normalizeAnswers(questions, b.answers);
+        answer ??= formatAnswersSummary(questions, answers);
+      } catch {
+        return json({ error: "invalid_answers" }, 400);
+      }
+    }
+    issued = clipsOf(row.recordings);
+    try {
+      clips = settleClips(issued, questions.map((q: { id: string }) => q.id), b.recordings);
+    } catch {
+      return json({ error: "invalid_recordings" }, 400);
     }
   }
   if (typeof answer !== "string") return json({ error: "invalid_answer" }, 400);
@@ -92,12 +110,16 @@ Deno.serve(async (req) => {
         answer: answer.trim(),
         answered_by: by,
         answered_at: now,
+        // Unsent clips stay listed until they are gone, so the sweep finds any that the delete below misses.
+        ...(issued.length ? { recordings: [...clips.sent, ...clips.unsent] } : {}),
       }),
     },
   );
   if (!upd.ok) return json({ error: "db_error" }, 500);
   const [row] = await upd.json();
   if (row) {
+    // Clips recorded and then dropped, or retaken, go now. The sent ones stay with the answer.
+    if (clips.unsent.length) background(removeClips(clips.unsent.map((c) => c.path)));
     if (row.asker_user_id) {
       background(notify("answer", row.asker_user_id, null, row.question, row.answer));
     }

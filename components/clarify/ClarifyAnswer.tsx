@@ -62,6 +62,7 @@ export default function ClarifyAnswer({ link, focus = false }: { link: AnswerLin
         context={info.context}
         questions={questions}
         withNote
+        upload={link.uploadClip}
         focusFirst={focus}
         sending={state === "sending"}
         error={error ? COULD_NOT_SEND : ""}
