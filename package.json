@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts lib/cloud/domains.test.ts lib/cloud/caller-address.test.ts && node --import ./tests/loader.mjs --test tests/start.test.tsx tests/clarify.test.ts tests/answer-page.test.tsx tests/answer-link.test.tsx tests/hosted-check.test.ts tests/database-test-script.test.ts tests/clarify-replies.test.ts",
+    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts lib/cloud/domains.test.ts lib/cloud/caller-address.test.ts && node --import ./tests/loader.mjs --test tests/start.test.tsx tests/clarify.test.ts tests/answer-page.test.tsx tests/answer-link.test.tsx tests/hosted-check.test.ts tests/database-test-script.test.ts tests/clarify-replies.test.ts && node --test tests/discovery.test.mjs",
     "test:functions": "DENO_NO_PACKAGE_JSON=1 deno test --no-prompt --allow-env --allow-read supabase/functions/tests/",
     "test:database": "scripts/test-create-reservations.sh && scripts/test-preview-first-name.sh",
     "check": "npm run typecheck && npm test",
@@ -15,15 +15,22 @@
     "test:hosts:redirect": "node scripts/host-fixture.mjs --redirect-on"
   },
   "dependencies": {
+    "@openrouter/ai-sdk-provider": "^3.1.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "ai": "^7.1.14",
+    "botid": "^1.5.16",
+    "cheerio": "^1.2.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "ipaddr.js": "^2.5.0",
     "lucide-react": "^1.93.0",
     "next": "^16.0.0",
     "radix-ui": "^1.9.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "undici": "^8.14.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.0",
