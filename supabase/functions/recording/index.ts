@@ -72,13 +72,15 @@ Deno.serve(async (req) => {
   const upload_url = await signUpload(path);
   if (!upload_url) return json({ error: "storage_error" }, 502);
   const clip: Clip = { path, mime, bytes, issued_at: new Date().toISOString(), sent: false };
-  // Listed before the upload, so a clip that is never sent is still found and deleted.
-  const upd = await fetch(`${sbUrl}/rest/v1/grills?id=eq.${id}&${scope}&status=eq.pending`, {
-    method: "PATCH",
-    headers: { ...H, Prefer: "return=minimal" },
-    body: JSON.stringify({ recordings: [...clips, clip] }),
+  // Listed before the upload, so a clip that is never sent is still found and deleted. One statement in the
+  // database, so two uploads at once (a walkthrough and a question) both stay listed.
+  const add = await fetch(`${sbUrl}/rest/v1/rpc/append_recording`, {
+    method: "POST",
+    headers: H,
+    body: JSON.stringify({ grill_id: id, clip, max_clips: MAX_CLIPS }),
   });
-  if (!upd.ok) return json({ error: "db_error" }, 500);
+  if (!add.ok) return json({ error: "db_error" }, 500);
+  if ((await add.json()) !== true) return json({ error: "too_many_recordings", max: MAX_CLIPS }, 429);
   background(sweep());
   return json({ path, upload_url, bucket: BUCKET, max_seconds: MAX_SECONDS, max_bytes: MAX_BYTES });
 });

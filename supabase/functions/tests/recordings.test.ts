@@ -93,6 +93,14 @@ Deno.test("the answer keeps the clips it names, deletes the rest, and the asker 
   assertEquals(recipient.recordings, undefined, "the answer link sees no clip links");
 });
 
+Deno.test("two uploads at once both stay listed", async () => {
+  const { id, t } = await setup();
+  const [a, b] = await Promise.all([issue(id, t), issue(id, t, { mime: "audio/webm" })]);
+  const listed = (tables.grills[0].recordings as { path: string }[]).map((c) => c.path).sort();
+  assertEquals(listed, [a.json.path, b.json.path].sort(), "both listed");
+  await settle();
+});
+
 Deno.test("a walkthrough answers every question with one clip", async () => {
   const { id, t } = await setup();
   const path = (await issue(id, t)).json.path;

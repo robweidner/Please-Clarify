@@ -247,6 +247,18 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const user = sessions.get((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
     return user ? Response.json({ id: user }) : Response.json({ message: "invalid token" }, { status: 401 });
   }
+  if (url.pathname === "/rest/v1/rpc/append_recording") {
+    if (req.headers.get("authorization") !== "Bearer " + SERVICE_KEY) {
+      return Response.json({ message: "not the service role" }, { status: 401 });
+    }
+    // One step, as the real function's single update.
+    const { grill_id, clip, max_clips } = await req.json();
+    const row = tables.grills.find((g) => g.id === grill_id && g.status === "pending" && String(g.expires_at) > new Date().toISOString());
+    const list = Array.isArray(row?.recordings) ? row.recordings as unknown[] : [];
+    if (!row || list.length >= max_clips) return Response.json(null);
+    row.recordings = [...list, clip];
+    return Response.json(true);
+  }
   if (url.pathname === "/rest/v1/rpc/reserve_create") {
     return reserve({ headers: req.headers, body: await req.text() });
   }
