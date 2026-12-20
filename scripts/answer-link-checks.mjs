@@ -38,6 +38,7 @@ const REFUSED = {
 export const ROW_FIELDS = [
   "request_id", "status", "asker", "question", "context", "options", "questions", "answers", "answer",
   "answered_by", "answered_at", "expires_at", "parent_grill_id", "buddy_id", "brand_variant", "untrusted_note",
+  "recordings", "recordings_purged_at", "recordings_removed",
 ];
 
 // A refused status reply. `kind` is "no-credential" (no token and no account) or "wrong-token".

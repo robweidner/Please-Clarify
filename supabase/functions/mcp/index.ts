@@ -91,7 +91,7 @@ const TOOLS = [
   {
     name: "get_clarification",
     description:
-      "Get the answer to a clarification that the asker sent. Waits up to wait_seconds (max 20) for the recipient to answer. Returns status (pending, answered, expired) and the answer. If pending, call again.",
+      "Get the answer to a clarification that the asker sent. Waits up to wait_seconds (max 20) for the recipient to answer. Returns status (pending, answered, expired) and the answer. If the recipient recorded voice or screen clips, recordings lists each with the question id it answers (or \"all\" for one walkthrough of every question) and a link that works for an hour; transcribe or review them yourself. If pending, call again.",
     inputSchema: {
       type: "object",
       properties: {

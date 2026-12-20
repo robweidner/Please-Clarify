@@ -7,7 +7,7 @@ const FN = functionsUrl();
 
 const nextConfig: NextConfig = {
   async rewrites() {
-    return ["grill", "answer", "status", "mcp"].map((name) => ({
+    return ["grill", "answer", "status", "mcp", "recording"].map((name) => ({
       source: `/api/${name}`,
       destination: `${FN}/${name}`,
     }));

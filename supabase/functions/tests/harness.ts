@@ -25,6 +25,8 @@ export const outbound: { url: string; method: string; headers: Headers; body: st
 export const outside = { status: 200 };
 // The status that the database answers a reservation with. Another value than 200 is a database failure.
 export const reservations = { status: 200 };
+// The stand-in for Supabase Storage: the paths that got an upload URL, the paths deleted, and whether it works.
+export const storage = { signed: [] as string[], removed: [] as string[], ok: true };
 const sessions = new Map<string, string>();
 const handlers = new Map<string, Promise<Handler>>();
 const background: Promise<unknown>[] = [];
@@ -60,6 +62,9 @@ export function reset() {
   outbound.length = 0;
   outside.status = 200;
   reservations.status = 200;
+  storage.signed.length = 0;
+  storage.removed.length = 0;
+  storage.ok = true;
   background.length = 0;
   sessions.clear();
 }
@@ -127,6 +132,8 @@ function matches(row: Row, filters: URLSearchParams) {
       if (String(value) !== expression.slice(3)) return false;
     } else if (expression.startsWith("gt.")) {
       if (!(String(value) > expression.slice(3))) return false;
+    } else if (expression.startsWith("lt.")) {
+      if (value == null || !(String(value) < expression.slice(3))) return false;
     } else {
       throw Error(`The test database does not support the filter ${column}=${expression}`);
     }
@@ -167,6 +174,28 @@ function rest(table: string, url: URL, init: { method: string; headers: Headers;
   }
   const limit = Number(url.searchParams.get("limit") ?? found.length);
   return Response.json(found.slice(0, limit), { headers });
+}
+
+function storageCall(url: URL, method: string, headers: Headers, body: string) {
+  if (headers.get("authorization") !== "Bearer " + SERVICE_KEY) {
+    return Response.json({ message: "not the service role" }, { status: 401 });
+  }
+  if (!storage.ok) return Response.json({ message: "storage failed" }, { status: 500 });
+  const path = url.pathname.slice("/storage/v1".length);
+  const upload = path.match(/^\/object\/upload\/sign\/answer-recordings\/(.+)$/);
+  if (upload && method === "POST") {
+    storage.signed.push(upload[1]);
+    return Response.json({ url: `/object/upload/sign/answer-recordings/${upload[1]}?token=up-${upload[1]}` });
+  }
+  if (path === "/object/sign/answer-recordings" && method === "POST") {
+    const { paths } = JSON.parse(body) as { paths: string[] };
+    return Response.json(paths.map((p) => ({ path: p, signedURL: `/object/sign/answer-recordings/${p}?token=dl`, error: null })));
+  }
+  if (path === "/object/answer-recordings" && method === "DELETE") {
+    storage.removed.push(...(JSON.parse(body) as { prefixes: string[] }).prefixes);
+    return Response.json([]);
+  }
+  return Response.json({ message: "unknown storage call " + method + " " + path }, { status: 404 });
 }
 
 // The stand-in for the database function reserve_create. It runs in one step, as the real function
@@ -218,9 +247,22 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const user = sessions.get((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
     return user ? Response.json({ id: user }) : Response.json({ message: "invalid token" }, { status: 401 });
   }
+  if (url.pathname === "/rest/v1/rpc/append_recording") {
+    if (req.headers.get("authorization") !== "Bearer " + SERVICE_KEY) {
+      return Response.json({ message: "not the service role" }, { status: 401 });
+    }
+    // One step, as the real function's single update.
+    const { grill_id, clip, max_clips } = await req.json();
+    const row = tables.grills.find((g) => g.id === grill_id && g.status === "pending" && String(g.expires_at) > new Date().toISOString());
+    const list = Array.isArray(row?.recordings) ? row.recordings as unknown[] : [];
+    if (!row || list.length >= max_clips) return Response.json(null);
+    row.recordings = [...list, clip];
+    return Response.json(true);
+  }
   if (url.pathname === "/rest/v1/rpc/reserve_create") {
     return reserve({ headers: req.headers, body: await req.text() });
   }
+  if (url.pathname.startsWith("/storage/v1/")) return storageCall(url, req.method, req.headers, await req.text());
   if (url.pathname.startsWith("/rest/v1/")) {
     return rest(url.pathname.slice("/rest/v1/".length), url, {
       method: req.method,
