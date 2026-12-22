@@ -181,6 +181,13 @@ function storageCall(url: URL, method: string, headers: Headers, body: string) {
     return Response.json({ message: "not the service role" }, { status: 401 });
   }
   if (!storage.ok) return Response.json({ message: "storage failed" }, { status: 500 });
+  // The storage service refuses a call that names a JSON body and sends none, before it looks at the path.
+  if ((headers.get("content-type") ?? "").includes("application/json") && body === "") {
+    return Response.json(
+      { statusCode: "400", error: "InvalidRequest", message: "Body cannot be empty when content-type is set to 'application/json'" },
+      { status: 400 },
+    );
+  }
   const path = url.pathname.slice("/storage/v1".length);
   const upload = path.match(/^\/object\/upload\/sign\/answer-recordings\/(.+)$/);
   if (upload && method === "POST") {

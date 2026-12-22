@@ -79,7 +79,12 @@ const auth = ({ key }: Env) => ({ apikey: key, Authorization: `Bearer ${key}`, "
 // A URL that takes one upload of this path, with no other credential. Null when storage refuses.
 export async function signUpload(path: string): Promise<string | null> {
   const e = env();
-  const r = await fetch(`${e.sbUrl}/storage/v1/object/upload/sign/${BUCKET}/${path}`, { method: "POST", headers: auth(e) });
+  const r = await fetch(`${e.sbUrl}/storage/v1/object/upload/sign/${BUCKET}/${path}`, {
+    method: "POST",
+    headers: auth(e),
+    // The storage service answers 400 to a JSON call with no body.
+    body: "{}",
+  });
   if (!r.ok) return null;
   const j = await r.json().catch(() => null);
   return typeof j?.url === "string" ? `${e.sbUrl}/storage/v1${j.url.startsWith("/") ? "" : "/"}${j.url}` : null;
