@@ -215,11 +215,16 @@ try {
         && /Allow: \//.test(robotsBody) && robotsBody.includes(`Sitemap: ${origin}/sitemap.xml`),
         `status ${robots.status}, type ${robots.headers["content-type"]}, body ${robotsBody}`);
       const listsClarify = host === GRILL && !REDIRECT_ON;
+      const sitemapLocs = [...sitemapBody.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => loc);
+      const expectedLocs = listsClarify ? [origin, `${origin}/clarify`] : [origin];
+      const sitemapOrigins = sitemapLocs.map((loc) => {
+        try { return new URL(loc).origin; } catch { return ""; }
+      });
       check(`${tag(host, "/sitemap.xml")} lists this origin only`,
         sitemap.status === 200 && /xml/.test(sitemap.headers["content-type"] ?? "")
-        && sitemapBody.includes(`<loc>${origin}</loc>`) && !sitemapBody.includes("/a/") && !sitemapBody.includes("/app")
-        && sitemapBody.includes("/clarify") === listsClarify
-        && (host === CLARIFY ? !sitemapBody.includes("grillthem.app") : !sitemapBody.includes("pleaseclarify.com")),
+        && sitemapLocs.length === expectedLocs.length
+        && expectedLocs.every((loc, i) => sitemapLocs[i] === loc)
+        && sitemapOrigins.every((item) => item === origin),
         `status ${sitemap.status}, type ${sitemap.headers["content-type"]}, body ${sitemapBody}`);
       check(`${tag(host, "/llms.txt")} describes ${product}`,
         llms.status === 200 && /^text\/plain\b/.test(llms.headers["content-type"] ?? "")
