@@ -173,6 +173,10 @@ try {
     check(`${tag(GRILL, "/app")} keeps the Grill Them image`, app.status === 200
       && /^https:\/\/grillthem\.app\/opengraph-image(\?|$)/.test(metaOf(appHtml, "property", "og:image") ?? ""),
       `status ${app.status}, og:image ${metaOf(appHtml, "property", "og:image")}`);
+    check(`${tag(GRILL, "/app")} is noindex`, app.status === 200
+      && /noindex/.test(metaOf(appHtml, "name", "robots") ?? "")
+      && /noindex/.test(app.headers["x-robots-tag"] ?? ""),
+      `robots ${metaOf(appHtml, "name", "robots")}, x-robots-tag ${app.headers["x-robots-tag"]}`);
 
     // Please Clarify pages: the home page carries its own address, and /clarify moves to it at the fixed origin.
     const pcHome = await get(CLARIFY, proto, "/");
@@ -180,6 +184,48 @@ try {
     check(`${tag(CLARIFY, "/")} is the Please Clarify home`, pcHome.status === 200 && canonicalOf(pcHtml) === "https://pleaseclarify.com"
       && metaOf(pcHtml, "property", "og:image") === "https://pleaseclarify.com/clarify/social-card",
       `status ${pcHome.status}, canonical ${canonicalOf(pcHtml)}, og:image ${metaOf(pcHtml, "property", "og:image")}`);
+    check(`${tag(CLARIFY, "/")} has a definition and matching JSON-LD`,
+      pcHtml.includes("Please Clarify lets you ask your client one clear question with a few choices")
+      && pcHtml.includes('application/ld+json') && pcHtml.includes('"Organization"') && pcHtml.includes('"WebSite"')
+      && pcHtml.includes('"SoftwareApplication"') && pcHtml.includes('"FAQPage"') && !/"sameAs"/.test(pcHtml),
+      "missing definition or JSON-LD");
+    check(`${tag(GRILL, "/")} has JSON-LD without sameAs`,
+      homeHtml.includes('application/ld+json') && homeHtml.includes('"Organization"') && homeHtml.includes('"WebSite"')
+      && homeHtml.includes('"SoftwareApplication"') && !/"sameAs"/.test(homeHtml) && !homeHtml.includes('"FAQPage"'),
+      "missing JSON-LD or unexpected FAQ/sameAs");
+    const pcApp = await get(CLARIFY, proto, "/app");
+    const pcAppHtml = pcApp.body.toString();
+    check(`${tag(CLARIFY, "/app")} is noindex`, pcApp.status === 200
+      && /noindex/.test(metaOf(pcAppHtml, "name", "robots") ?? "")
+      && /noindex/.test(pcApp.headers["x-robots-tag"] ?? ""),
+      `robots ${metaOf(pcAppHtml, "name", "robots")}, x-robots-tag ${pcApp.headers["x-robots-tag"]}`);
+
+    for (const [host, origin, product] of [
+      [GRILL, "https://grillthem.app", "Grill Them"],
+      [CLARIFY, "https://pleaseclarify.com", "Please Clarify"],
+    ]) {
+      const robots = await get(host, proto, "/robots.txt");
+      const sitemap = await get(host, proto, "/sitemap.xml");
+      const llms = await get(host, proto, "/llms.txt");
+      const robotsBody = robots.body.toString();
+      const sitemapBody = sitemap.body.toString();
+      const llmsBody = llms.body.toString();
+      check(`${tag(host, "/robots.txt")} allows all and names this sitemap`,
+        robots.status === 200 && /^text\/plain\b/.test(robots.headers["content-type"] ?? "")
+        && /Allow: \//.test(robotsBody) && robotsBody.includes(`Sitemap: ${origin}/sitemap.xml`),
+        `status ${robots.status}, type ${robots.headers["content-type"]}, body ${robotsBody}`);
+      const listsClarify = host === GRILL && !REDIRECT_ON;
+      check(`${tag(host, "/sitemap.xml")} lists this origin only`,
+        sitemap.status === 200 && /xml/.test(sitemap.headers["content-type"] ?? "")
+        && sitemapBody.includes(`<loc>${origin}</loc>`) && !sitemapBody.includes("/a/") && !sitemapBody.includes("/app")
+        && sitemapBody.includes("/clarify") === listsClarify
+        && (host === CLARIFY ? !sitemapBody.includes("grillthem.app") : !sitemapBody.includes("pleaseclarify.com")),
+        `status ${sitemap.status}, type ${sitemap.headers["content-type"]}, body ${sitemapBody}`);
+      check(`${tag(host, "/llms.txt")} describes ${product}`,
+        llms.status === 200 && /^text\/plain\b/.test(llms.headers["content-type"] ?? "")
+        && llmsBody.startsWith(`# ${product}`) && !llmsBody.includes("—"),
+        `status ${llms.status}, type ${llms.headers["content-type"]}`);
+    }
     const pcAlias = await get(CLARIFY, proto, "/clarify?utm_source=x");
     check(`${tag(CLARIFY, "/clarify")} redirects to ${PC_HOME}`, pcAlias.status === 308 && pcAlias.headers.location === PC_HOME,
       `status ${pcAlias.status}, location ${pcAlias.headers.location}`);

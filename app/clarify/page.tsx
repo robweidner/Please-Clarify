@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import BrandLanding from "@/components/BrandLanding";
+import HomeJsonLd from "@/components/HomeJsonLd";
 import { assignedSample } from "@/lib/clarify/assigned";
 import { isClarifyHost } from "@/lib/cloud/brand";
 import { clarifyMetadataFor, clarifyViewport } from "./metadata";
@@ -11,6 +12,12 @@ export async function generateMetadata() {
 }
 
 export default async function Clarify() {
-  const clarifyHost = isClarifyHost((await headers()).get("host"));
-  return <BrandLanding variant="please-clarify" sample={await assignedSample()} clarifyHost={clarifyHost} />;
+  const host = (await headers()).get("host");
+  const clarifyHost = isClarifyHost(host);
+  return (
+    <>
+      <HomeJsonLd brand="please-clarify" host={host} />
+      <BrandLanding variant="please-clarify" sample={await assignedSample()} clarifyHost={clarifyHost} />
+    </>
+  );
 }

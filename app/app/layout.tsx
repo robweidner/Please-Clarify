@@ -7,7 +7,9 @@ import { clarifyMetadataFor } from "../clarify/metadata";
 // Grill Them ones from the root layout. On every other host nothing changes.
 export async function generateMetadata(): Promise<Metadata> {
   const host = (await headers()).get("host");
-  return isClarifyHost(host) ? clarifyMetadataFor(host) : {};
+  const base = isClarifyHost(host) ? clarifyMetadataFor(host) : {};
+  // /app is the signed-in hub, not a landing page. Keep it out of search results on both hosts.
+  return { ...base, robots: { index: false, follow: false } };
 }
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {

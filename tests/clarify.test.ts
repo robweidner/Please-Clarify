@@ -11,6 +11,7 @@ import type { QuestionSpec } from "@/lib/core/types";
 import QuestionForm, { isAnswered, toEntry, toSettled, type Draft } from "@/components/clarify/QuestionForm";
 import { renderToStaticMarkup } from "react-dom/server";
 import ClarifyLanding, { landingSamples } from "@/components/ClarifyLanding";
+import { CLARIFY_DEFINITION, CLARIFY_FAQ } from "@/lib/cloud/seo";
 import raw from "@/lib/clarify/samples.json";
 import { isTracked } from "@/components/FunnelReadout";
 
@@ -126,6 +127,21 @@ describe("landing page cards", () => {
 
   it("keep the Also at home card as it is", () => {
     for (const s of SAMPLES) assert.equal(landingSamples(s.id).family.question, "Mom's birthday dinner. Which night works?");
+  });
+});
+
+describe("Please Clarify definition and questions", () => {
+  it("puts the definition near the top and the same questions in the FAQ", () => {
+    const html = renderToStaticMarkup(createElement(ClarifyLanding, { sample: "counters", clarifyHost: true }));
+    const h1 = html.indexOf("<h1");
+    const definition = html.indexOf(CLARIFY_DEFINITION);
+    const subhead = html.indexOf("shapes it into one clear question with a few choices.");
+    assert.ok(h1 >= 0 && definition > h1 && subhead > definition);
+    for (const item of CLARIFY_FAQ) {
+      assert.match(html, new RegExp(`<h3[^>]*>${item.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h3>`));
+      assert.ok(html.includes(item.a.replace(/'/g, "&#x27;")), item.q);
+    }
+    assert.doesNotMatch(html, /—/);
   });
 });
 
