@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BRANDS, isClarifyHost } from "@/lib/cloud/brand";
 import { GRILL_ORIGIN } from "@/lib/cloud/domains";
+import { CLARIFY_DEFINITION, CLARIFY_FAQ } from "@/lib/cloud/seo";
 import { CLIENT_WORK_FALLBACK, SAMPLE_PARAM, clientWorkSampleId, isSampleId, rememberSample, sampleById } from "@/lib/clarify/samples";
 import SignInButton from "@/components/SignInButton";
 import Mark from "./clarify/Mark";
@@ -223,7 +224,8 @@ export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyH
               {plainLead}{accent && <>{" "}<em className="whitespace-nowrap text-sage">{accent}</em></>}
               {rest.length > 0 && <>{" "}<br />{rest.join(" ")}</>}
             </h1>
-            <p className="mt-6 max-w-xl text-lg leading-relaxed text-walnut">{subhead}</p>
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink">{CLARIFY_DEFINITION}</p>
+            <p className="mt-4 max-w-xl text-lg leading-relaxed text-walnut">{subhead}</p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <a href={sampleHref} className={sampleLink}>{tryLabel}</a>
               <Button asChild variant="link" className="h-11 px-0 text-base"><a href="/clarify/start">Get started</a></Button>
@@ -309,6 +311,20 @@ export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyH
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className="border-t border-hairline py-16 lg:py-20" aria-labelledby="questions">
+          <h2 id="questions" className="max-w-2xl text-balance font-display text-4xl leading-tight tracking-[-0.015em] text-ink sm:text-5xl">Questions</h2>
+          <dl className="mt-10 grid gap-8 md:grid-cols-2">
+            {CLARIFY_FAQ.map((item) => (
+              <div key={item.q}>
+                <dt>
+                  <h3 className="font-display text-2xl tracking-[-0.01em] text-ink">{item.q}</h3>
+                </dt>
+                <dd className="mt-3 leading-relaxed text-walnut">{item.a}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <section className="pb-20">

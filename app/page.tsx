@@ -1,6 +1,7 @@
 import type { Viewport } from "next";
 import { headers } from "next/headers";
 import BrandLanding from "@/components/BrandLanding";
+import HomeJsonLd from "@/components/HomeJsonLd";
 import { assignedSample } from "@/lib/clarify/assigned";
 import { isClarifyHost } from "@/lib/cloud/brand";
 import { clarifyMetadataFor, clarifyViewport } from "./clarify/metadata";
@@ -19,7 +20,20 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 export default async function Home() {
+  const host = (await headers()).get("host");
   const brand = await currentBrand();
-  if (brand !== "please-clarify") return <BrandLanding variant={brand} />;
-  return <BrandLanding variant={brand} sample={await assignedSample()} clarifyHost={isClarifyHost((await headers()).get("host"))} />;
+  if (brand !== "please-clarify") {
+    return (
+      <>
+        <HomeJsonLd brand="grill-them" host={host} />
+        <BrandLanding variant={brand} />
+      </>
+    );
+  }
+  return (
+    <>
+      <HomeJsonLd brand="please-clarify" host={host} />
+      <BrandLanding variant={brand} sample={await assignedSample()} clarifyHost={isClarifyHost(host)} />
+    </>
+  );
 }
