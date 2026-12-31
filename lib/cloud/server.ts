@@ -2,7 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 import { record } from "../core/schema";
 type Client = ReturnType<typeof admin>;
 function admin() {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  // SUPABASE_SERVICE_ROLE_KEY is the old key. It stops working when the project turns the old keys off.
+  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return createClient(process.env.SUPABASE_URL!, key!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }

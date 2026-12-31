@@ -658,7 +658,7 @@ describe("owner confirmation endpoint", () => {
     const before = { ...process.env };
     try {
       process.env.SUPABASE_URL = "https://preview.test";
-      process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+      process.env.SUPABASE_SECRET_KEY = "test-key";
       const request = (data?: unknown, token = "session-a") => new Request("http://localhost/api/preview-name?owner_id=other", {
         method: data ? "PUT" : "GET", headers: { authorization: `Bearer ${token}` },
         body: data ? JSON.stringify(data) : undefined,
@@ -670,7 +670,7 @@ describe("owner confirmation endpoint", () => {
       assert.deepEqual(await (await GET(request())).json(), { first_name: "Maya" });
       assert.deepEqual(await (await DELETE(request())).json(), { first_name: null });
     } finally {
-      for (const key of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
+      for (const key of ["SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) {
         if (before[key] === undefined) delete process.env[key];
         else process.env[key] = before[key];
       }

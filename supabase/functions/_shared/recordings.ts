@@ -2,6 +2,8 @@
 // answer-recordings bucket, in a folder named after the clarification. grills.recordings lists them.
 // The bucket and its read policy are in supabase/migrations/20261218140000_answer_recordings.sql.
 
+import { serviceKey } from "./service-key.ts";
+
 export const BUCKET = "answer-recordings";
 // At most this many clips for one clarification, sent or not: one for each question and a few retakes.
 export const MAX_CLIPS = 12;
@@ -73,7 +75,7 @@ export function settleClips(issued: Clip[], questionIds: string[], input: unknow
 }
 
 type Env = { sbUrl: string; key: string };
-const env = (): Env => ({ sbUrl: Deno.env.get("SUPABASE_URL")!, key: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")! });
+const env = (): Env => ({ sbUrl: Deno.env.get("SUPABASE_URL")!, key: serviceKey() });
 const auth = ({ key }: Env) => ({ apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" });
 
 // A URL that takes one upload of this path, with no other credential. Null when storage refuses.

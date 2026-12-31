@@ -49,19 +49,21 @@ A platform or the framework sets these names. Do not put them in Doppler. The no
 | Name | Read by | Kind | Who writes it |
 | --- | --- | --- | --- |
 | `SUPABASE_URL` | Functions | public | Supabase gives it to each function. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Functions | secret | Supabase gives it to each function. |
+| `SUPABASE_SECRET_KEYS` | Functions | secret | Supabase gives it to each function. It holds the secret keys of the project as a JSON object. The functions use the key named `default`, or the first key. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Functions | secret | Supabase gives it to each function. It is the old key. The functions use it only when `SUPABASE_SECRET_KEYS` has no key. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Web app | public | The Supabase integration for Vercel. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Web app | public | The Supabase integration for Vercel. |
 | `SUPABASE_URL` | Web app | public | The Supabase integration for Vercel. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Web app | secret | See the note below. |
+| `SUPABASE_SECRET_KEY` | Web app | secret | The Supabase integration for Vercel. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Web app | secret | The old key. The web app uses it only when `SUPABASE_SECRET_KEY` is not set. See the note below. |
 | `NODE_ENV` | Web app | public | Next.js sets it. Do not set it yourself. |
 | `VERCEL` | Web app | public | Vercel sets it to `1` when the project exposes the system environment variables. See the note below. Never set it on a different host. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 
 Notes:
 
 - Supabase refuses a function secret whose name starts with `SUPABASE_`. A name like that in `prd` or in `prd_supabase` cannot sync to Supabase.
-- The server routes of the web app read `SUPABASE_SERVICE_ROLE_KEY`. On 2026-12-12 the Supabase integration page for Vercel did not list this name. Look in your Vercel project. If the name is not there, set it in Vercel or in `prd_vercel`. Do not put it in `prd`.
-- If you do not use the Supabase integration for Vercel, set the four Supabase names of the web app yourself, in Vercel or in `prd_vercel`.
+- The server routes of the web app read `SUPABASE_SECRET_KEY` first, then `SUPABASE_SERVICE_ROLE_KEY`. Set one of them. When you delete a secret key in Supabase, make sure that `SUPABASE_SECRET_KEY` holds a key that still exists. On 2026-12-12 the Supabase integration page for Vercel did not list this name. Look in your Vercel project. If the name is not there, set it in Vercel or in `prd_vercel`. Do not put it in `prd`.
+- If you do not use the Supabase integration for Vercel, set `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and the two `NEXT_PUBLIC_*` names yourself, in Vercel or in `prd_vercel`.
 - Set the two `NEXT_PUBLIC_*` names for your own project. If they are not set, the web app uses the values in `lib/supabase.ts`.
 - `VERCEL` is a system environment variable. [Vercel's documentation](https://vercel.com/docs/environment-variables/system-environment-variables) says that it shows that the system environment variables are exposed to the deployments of the project. The Vercel project setting "Enable access to System Environment Variables" turns this on or off. You find it in the project settings, under Environment Variables. The web app reads the caller address from Vercel's header only when `VERCEL` is `1`. With the setting off, the web app handles a request as it does on a different host. Make sure that the setting is on for your project.
 

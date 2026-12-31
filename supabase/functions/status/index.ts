@@ -1,5 +1,6 @@
 import { identify } from "../_shared/backend.ts";
 import { clipsOf, signDownloads } from "../_shared/recordings.ts";
+import { serviceKey } from "../_shared/service-key.ts";
 // GET /api/status?id=<request_id> : capability-scoped answer state.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -21,7 +22,7 @@ Deno.serve(async (req) => {
   if (req.method !== "GET") return json({ error: "method_not_allowed" }, 405);
   const u = new URL(req.url);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const key = serviceKey();
   const H = { apikey: key, Authorization: `Bearer ${key}` };
   if (u.searchParams.get("count") === "1") {
     const result = await fetch(`${sbUrl}/rest/v1/grills?status=eq.answered&select=id`, {
