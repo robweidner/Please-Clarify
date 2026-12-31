@@ -5,6 +5,7 @@ import {
 } from "../_shared/schema.ts";
 import { background, identify, notify } from "../_shared/backend.ts";
 import { type Clip, clipsOf, removeClips, settleClips } from "../_shared/recordings.ts";
+import { serviceKey } from "../_shared/service-key.ts";
 // POST /api/answer : Authorization: Bearer <answer_token>, body {request_id, answer, answered_by}
 // Optional `recordings`: [{path, question, kind, duration_ms}], clips that /api/recording issued for this
 // clarification. `question` is a question id, or "all" for one walkthrough of every question.
@@ -51,7 +52,7 @@ Deno.serve(async (req) => {
 
   const hash = await sha256hex(m[1]);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const key = serviceKey();
   const H = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
 
   let scope = "token_hash=eq." + hash;

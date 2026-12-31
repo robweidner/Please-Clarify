@@ -20,6 +20,7 @@ import {
 import { postBuddyWebhook } from "../_shared/webhook.ts";
 import { answerPageUrl, siteBase } from "../_shared/links.ts";
 import { isPreviewFirstName } from "../_shared/preview-name.ts";
+import { serviceKey } from "../_shared/service-key.ts";
 // POST /api/grill : create a clarifying question, return a single-use answer token.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -267,7 +268,7 @@ Deno.serve(async (req) => {
   const read_token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const read_token_hash = await sha256hex(read_token);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const key = serviceKey();
   const ins = await fetch(`${sbUrl}/rest/v1/grills`, {
     method: "POST",
     headers: {

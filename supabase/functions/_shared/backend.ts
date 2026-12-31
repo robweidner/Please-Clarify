@@ -1,6 +1,7 @@
 import { sendAnswerNotificationEmail, sendIncomingGrillEmail } from "./email.ts";
+import { serviceKey } from "./service-key.ts";
 const base = Deno.env.get("SUPABASE_URL")!;
-const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const key = serviceKey();
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export async function rows(table: string, filters: Record<string, string>, init: RequestInit = {}) {
   const url = new URL(base + "/rest/v1/" + table);

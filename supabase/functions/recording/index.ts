@@ -11,6 +11,7 @@ import {
   signUpload,
   sweep,
 } from "../_shared/recordings.ts";
+import { serviceKey } from "../_shared/service-key.ts";
 // POST /api/recording : Authorization: Bearer <answer_token>, body {request_id, mime, bytes}
 // Returns {path, upload_url, max_seconds, max_bytes}. The answer page PUTs one clip to upload_url, then names
 // `path` in the recordings of its answer. Only a pending clarification takes clips.
@@ -49,7 +50,7 @@ Deno.serve(async (req) => {
   if (bytes > MAX_BYTES) return json({ error: "too_large", max_bytes: MAX_BYTES }, 413);
 
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const key = serviceKey();
   const H = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
   let scope = "token_hash=eq." + await sha256hex(m[1]);
   if (m[1].split(".").length === 3) {

@@ -1,4 +1,5 @@
 import { isPreviewFirstName } from "../_shared/preview-name.ts";
+import { serviceKey } from "../_shared/service-key.ts";
 // GET /preview?id=<request_id> : the first name that the public link preview of an answer link may show.
 //
 // The web app asks this for the preview of a Please Clarify answer link. A link preview is public, so
@@ -27,7 +28,7 @@ let misses = 0;
 
 async function lookup(id: string): Promise<string | null> {
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const key = serviceKey();
 
   const result = await fetch(
     `${sbUrl}/rest/v1/grills?id=eq.${id}&brand_variant=eq.please-clarify&preview_name_confirmed=eq.true&select=preview_first_name`,
